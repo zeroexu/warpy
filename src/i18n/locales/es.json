@@ -6,6 +6,25 @@
       "delete": "Eliminar"
     }
   },
+  "app": {
+    "name": "warpy",
+    "tagline": "Terminal local-first para CLIs de agentes",
+    "panel": {
+      "explorer": "Explorador",
+      "terminal": "Terminal 1"
+    },
+    "welcome": {
+      "title": "Tu terminal, sin telemetría",
+      "body": "PTY real, memoria acotada y señales de atención para cada sesión.",
+      "local": "Local-first: nada sale de esta máquina.",
+      "notifications": "Badges en la pestaña y avisos del sistema cuando una sesión te necesita.",
+      "memory": "Presupuesto de memoria medido y verificado."
+    },
+    "status": {
+      "ready": "Listo",
+      "memoryBudget": "Presupuesto de memoria: ≤ 180 MB idle"
+    }
+  },
   "menu": {
     "file": {
       "new": "Nuevo",

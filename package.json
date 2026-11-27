@@ -1,0 +1,45 @@
+{
+  "name": "warpy",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . && npm run lint:css && npm run check:i18n && npm run check:tokens",
+    "lint:css": "stylelint \"src/**/*.css\" --config src/design/stylelint.config.mjs",
+    "check:i18n": "node src/i18n/check-i18n.mjs src/i18n/locales en.json",
+    "check:tokens": "node src/design/check-tokens.mjs . design/tokens.json src",
+    "test": "vitest run",
+    "coverage": "vitest run --coverage --coverage.reporter=json-summary --silent && cat coverage/coverage-summary.json",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.12.5",
+    "i18next": "^27.2.9",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-i18next": "^18.0.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.1",
+    "@tauri-apps/cli": "^2.12.6",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.15.0",
+    "stylelint": "^18.1.0",
+    "stylelint-config-standard": "^41.1.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.74.0",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
+  }
+}

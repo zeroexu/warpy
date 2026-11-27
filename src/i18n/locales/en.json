@@ -6,6 +6,25 @@
       "delete": "Delete"
     }
   },
+  "app": {
+    "name": "warpy",
+    "tagline": "Local-first terminal for agent CLIs",
+    "panel": {
+      "explorer": "Explorer",
+      "terminal": "Terminal 1"
+    },
+    "welcome": {
+      "title": "Your terminal, without telemetry",
+      "body": "A real PTY, bounded memory, and attention signals for every session.",
+      "local": "Local-first: nothing leaves this machine.",
+      "notifications": "Tab badges and desktop alerts when a session needs you.",
+      "memory": "Memory budget measured and enforced."
+    },
+    "status": {
+      "ready": "Ready",
+      "memoryBudget": "Memory budget: ≤ 180 MB idle"
+    }
+  },
   "menu": {
     "file": {
       "new": "New",

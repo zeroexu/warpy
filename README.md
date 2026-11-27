@@ -1,79 +1,69 @@
-# Software Factory — boilerplate
+# warpy
 
-Estructura mínima para arrancar un proyecto con **slicing vertical**, **branching
-síncrono** y **SDD orgánico**. Es un punto de partida, no un framework: se copia, se
-reemplazan los placeholders y se itera.
+Terminal de escritorio para desarrolladores que viven en CLIs de agentes (Command Code,
+Claude Code, Codex, OpenCode). Nace de tres requisitos que Warp no cumple bien:
 
-## Capas
+1. **Sin telemetría por defecto.** En v1 no hay analytics ni red en background. Si algún
+   día hay telemetría, será propia, opt-in y con ADR.
+2. **Avisos reales.** Cuando una terminal termina o espera input, te enterás por el sistema
+   operativo y por la pestaña, aunque tengas diez sesiones abiertas.
+3. **RAM acotada.** Presupuesto medido y verificado, no una promesa de marketing.
 
-| Archivo | Responde | Cambia |
-| --- | --- | --- |
-| `FACTORY.md` | cómo circula el trabajo, quién decide y qué se mide | rara vez |
-| `WORKFLOW.md` | el ritmo diario: hito → slice → verificación | rara vez |
-| `AUTONOMY.md` | yolo acotado: qué corre solo y qué pide confirmación | rara vez |
-| `ARCHITECTURE.md` | qué es el sistema y qué no se negocia | poco, por ADR |
-| `DESIGN.md` | sistema de diseño: tokens, unidades, temas y a11y | poco, por ADR |
-| `CONVENTIONS/` | cómo se organiza el código en cada stack | al adoptar un stack |
-| `SLICING.md` | cómo se corta y se especifica una unidad de trabajo | rara vez |
-| `JOURNEYS.md` | cómo se verifica que el producto **funciona al operarlo** | rara vez |
-| `BRANCHING.md` | cómo se integra el trabajo | rara vez |
-| `QUALITY.md` | cómo se decide que algo está bien sin revisarlo todo | rara vez |
-| `templates/` | piezas listas para copiar o ejecutar: tarjeta, check, UI, paquete, bootstrap, skill | al instanciar |
-| `ADR/` | por qué se tomó cada decisión estructural | append-only |
-| `cards/` (opcional) | estado durable por slice | por slice |
+Además incluye lo que hace usable un terminal moderno: pestañas y paneles, bloques de
+comando, buscador, temas, árbol de archivos del proyecto y un editor liviano.
 
-## Perfiles incluidos
+## Estado
 
-- `CONVENTIONS/python-backend.md`
-- `CONVENTIONS/tauri.md`
-- `CONVENTIONS/react-native.md`
-- `CONVENTIONS/ui-web.md`, `ui-flutter.md`, `ui-kmp.md`
-- `CONVENTIONS/e2e-web.md`
-- `CONVENTIONS/i18n-web.md`
+Scaffold. La arquitectura y las decisiones están escritas; la primera slice (PTY real +
+panel de terminal) espera aprobación. Ver `docs/estado.md`.
 
-## Cómo usarlo
+## Stack
 
-1. Ejecutá el scaffold desde este repo:
+- **Tauri 2** (Rust + webview del sistema)
+- **React 19 + TypeScript + Vite**
+- **xterm.js** para el render del terminal
+- **portable-pty** para el PTY real
+- **CodeMirror 6** para el editor (no Monaco: pesa demasiado)
+- Núcleo de dominio en Rust; la UI solo consume DTOs por IPC
 
-   ```sh
-   ./templates/bootstrap.sh <nombre> tauri[,tauri...] [destino]
-   ```
+Decisión completa: `ADR/0001-stack.md`. Presupuesto de memoria y no-telemetría:
+`ADR/0002-local-first-memory-budget.md`.
 
-   Copia el núcleo, elige el perfil de `CONVENTIONS/`, copia los operativos, resuelve los
-   `<placeholders>` y deja `main` con el commit semilla y `develop` como rama de trabajo.
-   `web` es un alias de `ui-web,e2e-web,i18n-web`; también hay `flutter`, `kmp`, `python`,
-   `rn` y `tauri`. Ver `./templates/bootstrap.sh --help`.
+## Documentos
 
-2. Ajustá `scripts/check` con los comandos reales del stack (`docs/check.md`).
-3. Si hay superficie operable, completá `playwright.config.ts` y el CI, y escribí el primer
-   journey del flujo que hoy revisás a mano.
-4. Escribí el primer ADR: stack, contexto y restricciones.
-5. Verificá `./scripts/check` y `./scripts/check --full`.
-6. Opcional: activá el tablero Kanban para recuperación de contexto y estado por slice.
+| Archivo | Responde |
+| --- | --- |
+| `docs/product.md` | qué es, para quién, qué entra en cada fase |
+| `docs/roadmap.md` | orden de slices y gates |
+| `docs/research/warp.md` | qué hace Warp y qué tomamos/descartamos |
+| `ARCHITECTURE.md` | módulos, flujos, memoria y reglas de dependencia |
+| `FACTORY.md` | cómo circula el trabajo |
+| `QUALITY.md` | cómo se decide que algo está bien |
+| `docs/estado.md` | cómo retomar tras un corte |
 
-Para usar el comando desde cualquier directorio, copiá `templates/commands/bootstrap.md` a
-`~/.commandcode/commands/bootstrap.md`, reemplazá `<FACTORY_REPO>` por la ruta de este repo y
-usá `/bootstrap <nombre> tauri`. El comando solo invoca `templates/bootstrap.sh`.
+## Requisitos (Linux)
 
-## Regla de oro
+- Rust estable, Node 22+, npm
+- `libwebkit2gtk-4.1-dev`, `libsoup-3.0-dev`, `libappindicator3-dev`, `librsvg2-dev`,
+  `patchelf`
+- Para notificaciones: un daemon de notificaciones del escritorio (D-Bus)
 
-```
-reglas [obligatoria] (ARCHITECTURE)
-  > criterios de aceptación de la slice (SLICING)
-    > implementación
-      > prosa (SRS, documentos)
+## Puesta en marcha
+
+```sh
+npm install --include=dev
+npm run tauri:dev
 ```
 
-El SRS es una fuente de intención viva; no manda sobre los tests. Si el documento y el
-código discrepan, se decide cuál está equivocado y se corrige ese.
+Verificación:
 
-## Qué NO es este repo
+```sh
+./scripts/check
+./scripts/check --full
+```
 
-- No es un SRS ni un backlog.
-- No es una plantilla de código: es el contrato de proceso y estructura.
-- No obliga a usar el tablero: el tablero es una herramienta opcional de durabilidad.
+## No objetivos (v1)
 
-## Material de origen
-
-Los documentos previos a la sanitización quedaron en `docs/_source/` como referencia. No
-son canónicos: la versión vigente es la de la raíz y `CONVENTIONS/`.
+- Asistente AI propio, agentes en la nube, colaboración o cuentas.
+- Paridad de features con Warp.
+- Windows/macOS antes de estabilizar Linux.

@@ -3,3 +3,10 @@ coverage/
 artifacts/journeys/
 .commandcode/settings.local.json
 .env
+
+# Tauri / Vite
+src-tauri/target/
+dist/
+.vite/
+*.log
+.DS_Store

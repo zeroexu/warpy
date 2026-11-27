@@ -35,7 +35,7 @@ export default defineConfig({
   ],
   webServer: {
     // Instancia efímera: base de datos y storage temporales, red externa desactivada.
-    command: process.env.JOURNEY_SERVER_CMD ?? "<server start command>",
+    command: process.env.JOURNEY_SERVER_CMD ?? "npm run dev -- --port 4310 --strictPort",
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
@@ -45,6 +45,7 @@ export default defineConfig({
       PORT: String(PORT),
       DATABASE_URL: process.env.JOURNEY_DATABASE_URL ?? "test://ephemeral",
       EXTERNAL_NETWORK: "disabled",
+      VITE_IPC: "fake",
     },
   },
 });

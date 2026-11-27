@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Permisos base de warpy: solo core, sin red ni plugins","local":true,"windows":["main"],"permissions":["core:default"]}}
