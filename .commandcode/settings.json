@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "allow": [
+      "Shell(./scripts/check)",
+      "Shell(./scripts/check --full)",
+      "Shell(make check)",
+      "Shell(npx playwright test:*)",
+      "Shell(node scripts/report-failures.mjs:*)",
+      "Shell(git status:*)",
+      "Shell(git log:*)",
+      "Shell(git diff:*)"
+    ],
+    "ask": [
+      "Shell(git push:*)",
+      "Shell(* --update-snapshots*)",
+      "Shell(* --snapshot-update*)"
+    ],
+    "deny": [
+      "Shell(git reset --hard*)",
+      "Shell(git clean -*)",
+      "Edit(.git/**)"
+    ]
+  }
+}

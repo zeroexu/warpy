@@ -1,0 +1,28 @@
+{
+  "common": {
+    "actions": {
+      "save": "Guardar",
+      "cancel": "Cancelar",
+      "delete": "Eliminar"
+    }
+  },
+  "menu": {
+    "file": {
+      "new": "Nuevo",
+      "open": "Abrir",
+      "close": "Cerrar"
+    }
+  },
+  "errors": {
+    "load": {
+      "failed": "No se pudo cargar el archivo"
+    },
+    "save": {
+      "failed": "No se pudo guardar el archivo"
+    }
+  },
+  "items": {
+    "count_one": "{{count}} elemento",
+    "count_other": "{{count}} elementos"
+  }
+}

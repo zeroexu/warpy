@@ -1,0 +1,28 @@
+{
+  "common": {
+    "actions": {
+      "save": "Save",
+      "cancel": "Cancel",
+      "delete": "Delete"
+    }
+  },
+  "menu": {
+    "file": {
+      "new": "New",
+      "open": "Open",
+      "close": "Close"
+    }
+  },
+  "errors": {
+    "load": {
+      "failed": "Could not load the file"
+    },
+    "save": {
+      "failed": "Could not save the file"
+    }
+  },
+  "items": {
+    "count_one": "{{count}} item",
+    "count_other": "{{count}} items"
+  }
+}

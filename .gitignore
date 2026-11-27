@@ -1,0 +1,5 @@
+node_modules/
+coverage/
+artifacts/journeys/
+.commandcode/settings.local.json
+.env

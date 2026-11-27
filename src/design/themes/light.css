@@ -1,0 +1,16 @@
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --color-bg: #f7f7f9;
+  --color-surface: #ffffff;
+  --color-surface-raised: #ffffff;
+  --color-text: #1a1c21;
+  --color-text-muted: #5b616e;
+  --color-accent: #1f6feb;
+  --color-accent-contrast: #ffffff;
+  --color-border: #d8dbe2;
+  --color-focus: #1f6feb;
+  --color-success: #1a7f37;
+  --color-warning: #9a6700;
+  --color-danger: #cf222e;
+}

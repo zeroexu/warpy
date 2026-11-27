@@ -1,0 +1,83 @@
+#!/usr/bin/env sh
+# Comando único de verificación. Contrato en QUALITY.md §1 y JOURNEYS.md §7.
+# Copiar a scripts/check, reemplazar los placeholders y dar permiso de ejecución.
+#
+#   scripts/check          verificación rápida (sin journeys)
+#   scripts/check --full    verificación completa (agrega journeys y comportamiento)
+set -u
+
+FULL=0
+for arg in "$@"; do
+  case "$arg" in
+    --full) FULL=1 ;;
+    -h|--help)
+      printf 'uso: %s [--full]\n' "$0"
+      exit 0
+      ;;
+    *)
+      printf 'argumento desconocido: %s\n' "$arg" >&2
+      exit 2
+      ;;
+  esac
+done
+
+TEST_CMD="${TEST_CMD:-<test command>}"
+TYPECHECK_CMD="${TYPECHECK_CMD:-<typecheck command>}"
+LINT_CMD="${LINT_CMD:-<lint command>}"
+BUILD_CMD="${BUILD_CMD:-<build command>}"
+ARCH_CMD="${ARCH_CMD:-<architecture test command>}"
+COVERAGE_CMD="${COVERAGE_CMD:-<coverage command>}"
+# Vacío por defecto: un proyecto sin superficie operable no tiene journeys y su --full sigue
+# siendo verde. Si se configura, el comando debe ser real.
+JOURNEY_CMD="${JOURNEY_CMD-}"
+
+status=0
+
+run() {
+  name="$1"
+  cmd="$2"
+
+  if [ -z "$cmd" ]; then
+    printf '== %-12s == (sin configurar)\n' "$name"
+    return 0
+  fi
+
+  case "$cmd" in
+    "<"*)
+      printf '== %-12s == (pendiente: reemplazar placeholder)\n' "$name"
+      status=1
+      return 0
+      ;;
+  esac
+
+  printf '\n== %s ==\n' "$name"
+  if ! sh -c "$cmd"; then
+    printf 'FALLÓ: %s\n' "$name"
+    status=1
+  fi
+}
+
+run "tests"      "$TEST_CMD"
+run "typecheck"  "$TYPECHECK_CMD"
+run "lint"       "$LINT_CMD"
+run "build"      "$BUILD_CMD"
+run "arquitectura" "$ARCH_CMD"
+run "cobertura"  "$COVERAGE_CMD"
+
+if [ "$FULL" -eq 1 ]; then
+  if [ -z "$JOURNEY_CMD" ]; then
+    printf '\n== journeys   == (sin superficie operable: JOURNEY_CMD no configurado)\n'
+  else
+    run "journeys" "$JOURNEY_CMD"
+  fi
+else
+  printf '\n== journeys   == (omitidos; corré %s --full para la capa de comportamiento)\n' "$0"
+fi
+
+if [ "$status" -eq 0 ]; then
+  printf '\ncheck: OK (%s)\n' "$([ "$FULL" -eq 1 ] && printf 'full' || printf 'rápido')"
+else
+  printf '\ncheck: FALLÓ\n'
+fi
+
+exit "$status"

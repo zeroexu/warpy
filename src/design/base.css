@@ -1,0 +1,59 @@
+body {
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-base);
+  line-height: var(--line-base);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1 {
+  font-size: var(--font-3xl);
+  line-height: var(--line-tight);
+}
+
+h2 {
+  font-size: var(--font-2xl);
+  line-height: var(--line-tight);
+}
+
+h3 {
+  font-size: var(--font-xl);
+  line-height: var(--line-snug);
+}
+
+h4 {
+  font-size: var(--font-lg);
+  line-height: var(--line-snug);
+}
+
+h5 {
+  font-size: var(--font-md);
+  line-height: var(--line-snug);
+}
+
+h6 {
+  font-size: var(--font-base);
+  line-height: var(--line-snug);
+}
+
+p {
+  margin-block: 0 var(--space-4);
+  max-width: 68ch;
+}
+
+a {
+  color: var(--color-accent);
+}
+
+code,
+pre {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-sm);
+}
+
+::selection {
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+}
