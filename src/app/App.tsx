@@ -1,5 +1,7 @@
 import { useTranslation } from "react-i18next";
 
+import { TerminalPane } from "../features/terminal/TerminalPane";
+
 export function App() {
   const { t } = useTranslation();
 
@@ -18,15 +20,7 @@ export function App() {
           </div>
         </header>
 
-        <section className="app-pane">
-          <h1 className="app-title">{t("app.welcome.title")}</h1>
-          <p className="app-subtitle">{t("app.tagline")}</p>
-          <ul className="app-points">
-            <li>{t("app.welcome.local")}</li>
-            <li>{t("app.welcome.notifications")}</li>
-            <li>{t("app.welcome.memory")}</li>
-          </ul>
-        </section>
+        <TerminalPane />
       </main>
 
       <footer className="app-status">

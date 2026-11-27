@@ -16,7 +16,7 @@ export default defineConfig({
   reporter: [
     ["list"],
     ["json", { outputFile: "artifacts/journeys/report.json" }],
-    ["html", { outputFolder: "artifacts/journeys/html", open: "never" }],
+    ["html", { outputFolder: "artifacts/journey-report", open: "never" }],
   ],
   use: {
     baseURL: BASE_URL,

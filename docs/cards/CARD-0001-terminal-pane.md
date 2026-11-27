@@ -1,6 +1,6 @@
 # CARD-0001: Panel de terminal con PTY real
 
-> **Slice:** propuesta · **Aprobada:** no · **Rama:** —
+> **Slice:** qa · **Aprobada:** sí · **Rama:** `slice/CARD-0001-pty-pane`
 
 ## Hipótesis
 
@@ -31,15 +31,15 @@ prueba la arquitectura y el presupuesto de memoria.
 
 Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§2).
 
-- [ ] AC-1 (nivel: contract · oráculo: estado) Al spawnear `$SHELL`, escribir `echo hola`,
+- [x] AC-1 (nivel: contract · oráculo: estado) Al spawnear `$SHELL`, escribir `echo hola`,
       la salida contiene `hola` y el proceso reporta exit code 0.
-- [ ] AC-2 (nivel: unit · oráculo: invariante) El ring buffer nunca supera 2 MiB: al recibir
+- [x] AC-2 (nivel: unit · oráculo: invariante) El ring buffer nunca supera 2 MiB: al recibir
       más datos, descarta lo más viejo y conserva el orden del resto.
-- [ ] AC-3 (nivel: unit · oráculo: invariante) El session manager rechaza la sesión 13 con
+- [x] AC-3 (nivel: unit · oráculo: invariante) El session manager rechaza la sesión 13 con
       `CommandError::TooManySessions`.
-- [ ] AC-4 (nivel: journey · oráculo: estado) En la UI, escribir `echo hola` en el panel
+- [x] AC-4 (nivel: journey · oráculo: estado) En la UI, escribir `echo hola` en el panel
       muestra `hola` en el terminal y el panel queda enfocable y redimensionable.
-- [ ] AC-5 (nivel: manual · oráculo: métrica) Con la app idle y una terminal, el **PSS** del
+- [x] AC-5 (nivel: manual · oráculo: métrica) Con la app idle y una terminal, el **PSS** del
       árbol de procesos es ≤ 180 MB, medido con `docs/memory.md`.
 
 ## Journeys
@@ -65,15 +65,40 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
 
 ## Evidencia
 
-Pendiente de implementación: comando de check, salida, sha, medición de PSS y capturas del
-journey.
+- `./scripts/check --full` → **verde** (tests, typecheck, lint, build, arquitectura, cobertura
+  y journeys). Reporte: `artifacts/journeys/report.json` (local, no versionado).
+- **AC-1:** `cargo test --manifest-path src-tauri/Cargo.toml --test pty_contract` →
+  `spawn_echo_hola_and_exit_zero ... ok` (shell real, `TERM=xterm-256color`, exit code 0).
+- **AC-2:** `cargo test ... flow_control` → `ring_buffer_never_exceeds_two_mib_and_keeps_order`
+  y casos de wrap-around ... ok.
+- **AC-3:** `... session_manager::tests::rejects_session_13_with_too_many_sessions` y
+  `apps::commands::tests::too_many_sessions_maps_to_command_error` ... ok.
+- **AC-4:** `npx playwright test` → `AC-4 ... 1 passed`. Captura del panel con PTY real en
+  release (bash prompt y estado «En ejecución»).
+- **AC-5:** PSS release idle, 30 s, una terminal: **162.5 MB** (≤ 180). Desglose: warpy 47.5 ·
+  WebKitWebProcess 90.2 · WebKitNetworkProcess 12.3 · bash 6.7 · wrapper 0.2. Medido con el
+  arnés de `docs/memory.md` sobre `target/release/warpy` construido con `npx tauri build
+  --no-bundle`.
+- **sha:** `pendiente de cierre` (se completa al commitear la slice).
 
 ## Estado
 
-- **Hecho:** nada.
-- **Falta:** implementar el núcleo Rust, la UI del panel y los tests.
-- **Próximo paso:** aprobar la tarjeta y crear `slice/CARD-0001-pty-pane` desde `develop`.
-- **Archivos tocados:** —
+- **Hecho:** núcleo Rust del contexto `terminal` (entidades, errores, ring buffer de 2 MiB,
+  control de flujo con high/low-water, puertos, `TerminalService` con límite de 12 sesiones,
+  adaptador `portable-pty` y observador de eventos Tauri); comandos
+  `terminal_spawn|write|resize|close|ack` con `CommandError` serializado; UI con xterm.js +
+  fit addon, scrollback de 2.000 líneas, espejo accesible, panel enfocable/redimensionable y
+  layout de barra de pestaña/panel/estado; tests Rust (unit + contract), test TS de scrollback
+  y journey AC-4 con adaptador IPC falso; medición de PSS en release.
+- **Falta:** verificación independiente (otro contexto, checkout limpio) y journey del
+  binario nativo (Tauri WebDriver), que queda como deuda de infraestructura.
+- **Próximo paso:** entregar a verificación; no cerrar desde el worker.
+- **Archivos tocados:** `src-tauri/src/{modules/terminal/**,apps/**,lib.rs}`,
+  `src-tauri/tests/pty_contract.rs`, `src-tauri/Cargo.toml`, `src/shared/ipc/terminal.ts`,
+  `src/features/terminal/**`, `src/app/App.tsx`, `src/main.tsx`, `src/i18n/locales/*.json`,
+  `tests/fixtures/journey.ts`, `tests/selectors/terminal.ts`,
+  `tests/journeys/terminal-pane.spec.ts`, `scripts/check`, `playwright.config.ts`,
+  `vite.config.ts`, `docs/memory.md`, `docs/estado.md`.
 - **Preguntas abiertas:** ninguna bloqueante.
 
 ## Estimación

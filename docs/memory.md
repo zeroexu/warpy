@@ -13,6 +13,21 @@ página compartida se reparte entre los procesos que la mapean.
 Medición del scaffold (2026-11-27, dev, sin PTY): **≈ 149 MB PSS**; el mismo árbol daba
 ≈ 394 MB sumando RSS. La diferencia es casi toda memoria compartida.
 
+## Mediciones registradas
+
+| Fecha | Build | Escenario | PSS |
+| --- | --- | --- | --- |
+| 2026-11-27 | dev, Vite | scaffold idle, sin PTY | ≈ 149 MB |
+| 2026-11-27 | dev, Vite | CARD-0001: idle, 1 terminal (bash) | 198.8 MB |
+| 2026-11-27 | release (`npx tauri build --no-bundle`) | CARD-0001: idle, 1 terminal (bash) | **162.5 MB** |
+
+La diferencia dev/release (~36 MB) es Vite, HMR y devtools del webview; no es una regresión
+del producto. **El presupuesto de `ADR/0002` se evalúa en release.** Desglose release:
+`warpy` 47.5 · `WebKitWebProcess` 90.2 · `WebKitNetworkProcess` 12.3 · `bash` 6.7 · wrapper
+0.2 MB.
+
+Falta medir los escenarios de 6 pestañas y salida grande, que dependen de CARD-0002+.
+
 ## Escenarios
 
 1. **idle**: app abierta, una terminal, prompt sin salida, 30 s de reposo.

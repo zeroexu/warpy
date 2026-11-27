@@ -21,15 +21,14 @@ for arg in "$@"; do
   esac
 done
 
-TEST_CMD="${TEST_CMD:-npm test && cargo test --manifest-path src-tauri/Cargo.toml --lib}"
+TEST_CMD="${TEST_CMD:-npm test && cargo test --manifest-path src-tauri/Cargo.toml}"
 TYPECHECK_CMD="${TYPECHECK_CMD:-npm run typecheck}"
 LINT_CMD="${LINT_CMD:-npm run lint}"
 BUILD_CMD="${BUILD_CMD:-npm run build}"
 ARCH_CMD="${ARCH_CMD:-cargo test --manifest-path src-tauri/Cargo.toml --test dependency_rules}"
 COVERAGE_CMD="${COVERAGE_CMD:-npm run coverage}"
-# Vacío por defecto: un proyecto sin superficie operable no tiene journeys y su --full sigue
-# siendo verde. Si se configura, el comando debe ser real.
-JOURNEY_CMD="${JOURNEY_CMD-}"
+# warpy tiene superficie operable (CARD-0001): --full corre los journeys.
+JOURNEY_CMD="${JOURNEY_CMD-npx playwright test}"
 
 status=0
 

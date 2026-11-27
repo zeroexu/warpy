@@ -1,19 +1,40 @@
 import { test as base, expect, type Page } from "@playwright/test";
 
+import en from "../../src/i18n/locales/en.json" with { type: "json" };
+
 // Fixture de invariantes (O2). Todo journey hereda estos checks sin escribirlos.
 // Contrato: JOURNEYS.md §5.
 
 type JourneyOptions = {
   allowConsoleErrors?: RegExp[];
   allowFailedRequests?: RegExp[];
+  t: (key: string) => string;
 };
 
 const isAllowed = (text: string, patterns: RegExp[] = []) =>
   patterns.some((p) => p.test(text));
 
+function resolveKey(source: unknown, key: string): string {
+  const value = key
+    .split(".")
+    .reduce<unknown>(
+      (current, part) =>
+        typeof current === "object" && current !== null
+          ? (current as Record<string, unknown>)[part]
+          : undefined,
+      source,
+    );
+  return typeof value === "string" ? value : key;
+}
+
 export const test = base.extend<JourneyOptions>({
   allowConsoleErrors: [[], { option: true }],
   allowFailedRequests: [[], { option: true }],
+  // Playwright exige destructuring como primer argumento del fixture.
+  // eslint-disable-next-line no-empty-pattern
+  t: async ({}, use) => {
+    await use((key: string) => resolveKey(en, key));
+  },
 
   page: async ({ page, allowConsoleErrors, allowFailedRequests }, use, testInfo) => {
     const consoleErrors: string[] = [];

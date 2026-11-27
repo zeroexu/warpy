@@ -20,13 +20,17 @@
 
 ## En curso
 
-- Nada implementado todavía. Scaffold de la fábrica + arquitectura + ADRs + roadmap.
+- **CARD-0001** (panel de terminal con PTY real) implementada en
+  `slice/CARD-0001-pty-pane` y en `qa`. Todos los AC verificados por el worker; falta la
+  verificación independiente.
 
 ## Próximo paso
 
-- Aprobar `docs/cards/CARD-0001-terminal-pane.md` (cambiar `Aprobada: no` por `sí`).
-- Implementar CARD-0001 en una rama `slice/CARD-0001-pty-pane` derivada de `develop`.
-- Medir PSS en el primer build con el arnés de `docs/memory.md` y registrar la línea base.
+- Verificación independiente de CARD-0001 contra los criterios (checkout limpio, `--full` y
+  operar la app), no contra el razonamiento del autor.
+- Si pasa: merge a `develop` y `done`. Después, intake de CARD-0002 (pestañas múltiples).
+- Deuda declarada: journey del binario nativo (Tauri WebDriver) queda para una slice de
+  infraestructura de test.
 
 ## Definición de hecho
 
@@ -38,8 +42,8 @@ explícitamente y se registra como deuda con dueño.
 
 ## Pendiente / fuera de alcance
 
-- Primer journey real (llega con CARD-0001/0002).
-- Arnés de medición de memoria (`docs/memory.md`).
+- Journey del binario nativo (Tauri WebDriver) — deuda de infraestructura de test.
+- Escenarios de memoria de 6 pestañas y salida grande (CARD-0002+).
 - Cobertura Rust (`cargo llvm-cov`).
 - Firma y empaquetado (`.deb`, AppImage) — fase de distribución.
 
@@ -47,7 +51,9 @@ explícitamente y se registra como deuda con dueño.
 
 - 2026-11-27, scaffold en dev (Vite + `target/debug/warpy`, sin PTY): **≈ 149 MB PSS** para el
   árbol app + WebKit. Entra en el presupuesto de 180 MB.
-- Medición: `docs/memory.md`. Falta la misma medición con el PTY real (CARD-0001) y en release.
+- 2026-11-27, CARD-0001 en release (`npx tauri build --no-bundle`), idle 30 s con una
+  terminal: **162.5 MB PSS** (≤ 180). En dev la misma escena da 198.8 MB por Vite/HMR.
+- Detalle y desglose: `docs/memory.md`.
 
 ## Entorno
 
