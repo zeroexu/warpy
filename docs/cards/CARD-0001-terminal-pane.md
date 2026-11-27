@@ -79,7 +79,7 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   WebKitWebProcess 90.2 · WebKitNetworkProcess 12.3 · bash 6.7 · wrapper 0.2. Medido con el
   arnés de `docs/memory.md` sobre `target/release/warpy` construido con `npx tauri build
   --no-bundle`.
-- **sha:** `pendiente de cierre` (se completa al commitear la slice).
+- **sha:** `08bf4f6` (implementación de la slice).
 
 ## Estado
 
