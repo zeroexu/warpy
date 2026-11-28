@@ -89,6 +89,7 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   - **D3/AC-4:** el journey compara texto crudo (`expect.poll` + `toContain("\nhola\n")`),
     sin la normalización de whitespace de `toContainText`; mutar la salida del fake deja el
     journey **rojo** con bundle de fallo.
+- **Corrección de la ronda 1:** sha `c9f4ab5`.
 
 ## Estado
 
