@@ -196,12 +196,13 @@ mod tests {
 
     #[test]
     fn rejects_session_13_with_too_many_sessions() {
+        assert_eq!(MAX_SESSIONS, 12);
         let service = service();
-        for _ in 0..MAX_SESSIONS {
+        for _ in 0..12 {
             service.spawn(spec()).expect("las primeras 12 sesiones abren");
         }
         let error = service.spawn(spec()).expect_err("la sesión 13 debe fallar");
-        assert_eq!(error, TerminalError::TooManySessions { max: MAX_SESSIONS });
+        assert_eq!(error, TerminalError::TooManySessions { max: 12 });
     }
 
     #[test]

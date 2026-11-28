@@ -80,6 +80,15 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   arnés de `docs/memory.md` sobre `target/release/warpy` construido con `npx tauri build
   --no-bundle`.
 - **sha:** `08bf4f6` (implementación de la slice).
+- **Ronda 1 de verificación independiente:** **rechazada** por D1/D2/D3
+  (`docs/review-packet.md`). Correcciones aplicadas y re-verificadas con mutación:
+  - **D1/AC-2:** el test ahora afirma `OUTPUT_RING_BYTES == 2 MiB` y usa esa constante;
+    mutar el producto a 1 MiB deja el test **rojo**.
+  - **D2/AC-3:** el test usa literales `12`/`13` en vez de escalar con `MAX_SESSIONS`;
+    mutar `MAX_SESSIONS = 13` deja el test **rojo**.
+  - **D3/AC-4:** el journey compara texto crudo (`expect.poll` + `toContain("\nhola\n")`),
+    sin la normalización de whitespace de `toContainText`; mutar la salida del fake deja el
+    journey **rojo** con bundle de fallo.
 
 ## Estado
 
@@ -90,9 +99,10 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   fit addon, scrollback de 2.000 líneas, espejo accesible, panel enfocable/redimensionable y
   layout de barra de pestaña/panel/estado; tests Rust (unit + contract), test TS de scrollback
   y journey AC-4 con adaptador IPC falso; medición de PSS en release.
-- **Falta:** verificación independiente (otro contexto, checkout limpio) y journey del
-  binario nativo (Tauri WebDriver), que queda como deuda de infraestructura.
+- **Falta:** re-verificación independiente (ronda 2) y journey del binario nativo (Tauri
+  WebDriver), que queda como deuda de infraestructura.
 - **Próximo paso:** entregar a verificación; no cerrar desde el worker.
+- **Ronda 1:** rechazada por D1/D2/D3; corregidos y con mutaciones muertas. Vuelve a `qa`.
 - **Archivos tocados:** `src-tauri/src/{modules/terminal/**,apps/**,lib.rs}`,
   `src-tauri/tests/pty_contract.rs`, `src-tauri/Cargo.toml`, `src/shared/ipc/terminal.ts`,
   `src/features/terminal/**`, `src/app/App.tsx`, `src/main.tsx`, `src/i18n/locales/*.json`,

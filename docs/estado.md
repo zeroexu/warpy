@@ -21,13 +21,14 @@
 ## En curso
 
 - **CARD-0001** (panel de terminal con PTY real) implementada en
-  `slice/CARD-0001-pty-pane` y en `qa`. Todos los AC verificados por el worker; falta la
-  verificación independiente.
+  `slice/CARD-0001-pty-pane` y en `qa`. La ronda 1 de verificación independiente la rechazó
+  por D1/D2/D3 (tests que no pineaban el producto); ya corregidos y con las mutaciones
+  muriendo. Falta la re-verificación (ronda 2).
 
 ## Próximo paso
 
-- Verificación independiente de CARD-0001 contra los criterios (checkout limpio, `--full` y
-  operar la app), no contra el razonamiento del autor.
+- Re-verificación independiente de CARD-0001 contra los criterios (checkout limpio, `--full`,
+  operar la app y re-ejecutar las tres mutaciones), no contra el razonamiento del autor.
 - Si pasa: merge a `develop` y `done`. Después, intake de CARD-0002 (pestañas múltiples).
 - Deuda declarada: journey del binario nativo (Tauri WebDriver) queda para una slice de
   infraestructura de test.

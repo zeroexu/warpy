@@ -165,8 +165,15 @@ mod tests {
 
     #[test]
     fn ring_buffer_never_exceeds_two_mib_and_keeps_order() {
+        use crate::modules::terminal::domain::entities::OUTPUT_RING_BYTES;
+
         const CAP: usize = 2 * 1024 * 1024;
-        let mut ring = RingBuffer::new(CAP);
+        assert_eq!(
+            OUTPUT_RING_BYTES, CAP,
+            "el producto debe configurar el ring en 2 MiB"
+        );
+
+        let mut ring = RingBuffer::new(OUTPUT_RING_BYTES);
         let data = pattern(3 * 1024 * 1024);
 
         // Chunks irregulares para forzar el wrap-around.
