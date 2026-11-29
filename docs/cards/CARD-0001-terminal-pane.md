@@ -112,9 +112,10 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   - AC-1..AC-4: **conformes**. AC-4 operado a mano en release con PTY real (display X
     aislado): `echo hola`→`hola`, foco, resize por teclado/flechas, viewport 320 px,
     unicode, ANSI, 10 MB, `exit`→Terminado, `exec kill -9 $$`→Error.
-  - **AC-5: no cumple** — release idle, una terminal: 182.3 MB (mediana de 3; control
-    182.7) > 180. Con `WEBKIT_DISABLE_COMPOSITING_MODE=1`: 160.2 MB. Causa: WebKitGTK
-    2.52.6 y compositing por defecto; el excedente es del `WebKitWebProcess`.
+  - **AC-5: depende del compositing.** Con compositing on: 182.3 MB (`:0`, mediana de 3) /
+    ~198.6 MB (`Xephyr`) → **no cumple**. Con `WEBKIT_DISABLE_COMPOSITING_MODE=1`:
+    ~156–157 MB → cumple. Causa: compositing del webview (`WebKitWebProcess`), **no** la
+    versión de WebKit (2.52.6 es del 18/10, anterior a estas mediciones).
   - **Cobertura del diff: ~3.4 %** (real 10.55 % líneas con `--coverage.include='src/**'`);
     el 95 % del paquete es solo `scrollback.ts` + `memory.ts`. Debajo del umbral de UI.
   - Decisión propuesta: **revisar AC-5 + cobertura** antes de mergear. Detalle completo en

@@ -29,10 +29,9 @@
 ## Próximo paso
 
 - **Decisión del humano** sobre los dos puntos abiertos de CARD-0001:
-  1. AC-5: ~182 MB por defecto vs 162.5 declarados; el excedente es del webview
-     (`WebKitWebProcess`) y cae a ~160 MB con `WEBKIT_DISABLE_COMPOSITING_MODE=1`. WebKitGTK
-     subió 2.50.3 → 2.52.6 el 2026-10-18. Elegir: compositing off + ADR, subir presupuesto con
-     ADR, o reducirlo por producto.
+  1. AC-5: depende del **compositing** del webview, no de la versión de WebKit. Con
+     compositing on: ~182 MB (`:0`), ~199 MB (`Xephyr`) → no cumple. Con compositing off:
+     ~156–157 MB → cumple. Fijar el modo de medición (y si la app lo fija) con ADR.
   2. Cobertura del diff (~3.4 %, umbral UI 70/60): aceptar con deuda o rechazar para agregar
      tests de `TerminalPane`/IPC.
 - Si se resuelve: merge a `develop` y `done`. Después, intake de CARD-0002 (pestañas múltiples).
@@ -60,15 +59,16 @@ explícitamente y se registra como deuda con dueño.
   árbol app + WebKit. Entra en el presupuesto de 180 MB.
 - 2026-11-27, CARD-0001 en release (`npx tauri build --no-bundle`), idle 30 s con una
   terminal: **162.5 MB PSS** (≤ 180). En dev la misma escena da 198.8 MB por Vite/HMR.
-- 2026-11-29, CARD-0001 re-verificada en release (WebKitGTK **2.52.6**), idle 30 s, una
-  terminal: **182.3 MB** por defecto (no cumple), **160.2 MB** con
-  `WEBKIT_DISABLE_COMPOSITING_MODE=1`. El delta es del `WebKitWebProcess`.
+- 2026-11-29, CARD-0001 re-verificada en release, idle 30 s, una terminal. La variable
+  determinante es el **compositing**: con compositing on **182.3 MB** (`:0`) / ~198.6 MB
+  (`Xephyr`) → no cumple; con `WEBKIT_DISABLE_COMPOSITING_MODE=1` **~156–157 MB** → cumple.
+  El delta está en `WebKitWebProcess`. No lo explica la versión de WebKit.
 - Detalle y desglose: `docs/memory.md`.
 
 ## Entorno
 
-- Linux (WebKitGTK 4.1 **2.52.6**, libsoup 3). El upgrade desde 2.50.3 (2026-10-18) subió el
-  PSS del webview ~20 MB; tenerlo en cuenta al medir AC-5.
+- Linux (WebKitGTK 4.1 **2.52.6**, libsoup 3). Al medir AC-5, registrar el modo de
+  **compositing** del entorno: es la variable que mueve el PSS ~25–40 MB.
 - Rust 1.99 y Node 24 en la máquina de desarrollo.
 - `NODE_ENV=production` está seteado en el entorno: `npm i -D` omite devDependencies.
   Usar siempre `npm install --include=dev`.

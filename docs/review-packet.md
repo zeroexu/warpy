@@ -166,7 +166,8 @@ Tarjeta: `docs/cards/CARD-0001-terminal-pane.md` · Estado: `docs/estado.md`.
   Verificador: agente independiente (sesión nueva, sin historial de la implementación)
 - `git status --porcelain` vacío: **sí** (solo se excluyó `.commandcode/taste/`, no versionado)
 - Toolchain: rustc 1.99.1 · node 24.22 · `libwebkit2gtk-4.1-0` **2.52.6**
-  (la tarjeta midió PSS con 2.50.3; ver AC-5).
+  (la app **no** fija modo de compositing ni renderer: hereda el default del entorno).
+  Ver AC-5: la variable determinante es el compositing, no la versión de WebKit.
 
 ## Gates
 
@@ -239,23 +240,33 @@ display X aislado (`Xephyr :99`) para no depender del escritorio compartido.
 
   | Condición | Mediciones (3) | Mediana | ≤ 180 MB |
   | --- | --- | --- | --- |
-  | tal cual (por defecto) | 182.7 / 182.3 / 182.0 MB | **182.3 MB** | **no** |
-  | repetición de control | 183.5 / 182.7 / 182.0 MB | **182.7 MB** | **no** |
-  | `WEBKIT_DISABLE_COMPOSITING_MODE=1` | 160.2 / 159.8 / 161.6 MB | **160.2 MB** | sí |
+  | `:0` (Xorg real), compositing **on** | 182.7 / 182.3 / 182.0 MB | **182.3 MB** | **no** |
+  | `:0`, compositing **off** | 157.1 / 156.9 MB | **~157 MB** | sí |
+  | `Xephyr :99`, compositing **on** | 199.1 / 198.2 MB | **~198.6 MB** | no |
+  | `Xephyr :99`, compositing **off** | 155.8 / 155.8 MB | **155.8 MB** | sí |
 
-- Desglose (por defecto): `warpy` 53.8 · `WebKitWebProcess` 105.8 · `WebKitNetworkProcess`
-  16.7 · `bash` 6.4 MB. Con compositing off: `WebKitWebProcess` baja a ~82 MB.
-- **Hallazgo (bloquea AC-5 tal como está medido hoy):** en release por defecto el árbol da
-  **~182 MB**, por encima del presupuesto de 180 de `ADR/0002`, y ~20 MB sobre los 162.5 MB
-  que declara la tarjeta. La diferencia se explica por dos cosas:
-  1. **Entorno:** `libwebkit2gtk-4.1-0` subió de **2.50.3 → 2.52.6** (upgrade del 2026-10-18,
-     posterior a la medición declarada del 27/11). El costo está en `WebKitWebProcess`.
-  2. **Compositing por defecto:** con `WEBKIT_DISABLE_COMPOSITING_MODE=1` el árbol entra
-     (≈160 MB), lo que confirma que el excedente es del webview, no del núcleo.
-- Conclusión: AC-5 **no se sostiene** en este entorno con la configuración por defecto. Hay
-  que decidir entre (a) fijar/medir con compositing off y registrarlo en `docs/memory.md` +
-  ADR, (b) subir el presupuesto con ADR justificado, o (c) reducirlo por producto. No se
-  toca el presupuesto desde la verificación.
+- Desglose (`:0`, compositing on): `warpy` 53.8 · `WebKitWebProcess` 105.8 ·
+  `WebKitNetworkProcess` 16.7 · `bash` 6.4 MB. Con compositing off, `WebKitWebProcess` baja a
+  ~82 MB y `warpy` a ~52 MB.
+- **Hallazgo (bloquea AC-5 tal como está medido hoy):** en release **con compositing activo**
+  el árbol da **~182 MB** (`:0`) y **~199 MB** (`Xephyr`), por encima del presupuesto de 180 de
+  `ADR/0002`, y ~13–20 MB sobre los 162.5 MB que declara la tarjeta y los 169.1 MB de la ronda
+  1. **Con compositing off entra con holgura en todos los displays** (~156–157 MB).
+- **Causa: el compositing del webview, no la versión de WebKit.** Un experimento 2×2
+  (display × compositing) lo aísla: el mismo binario da 181.4/181.2 MB (`:0`, compositing on)
+  y 157.1/156.9 MB (`:0`, compositing off); en `Xephyr` 199.1/198.2 vs 155.8/155.8. El efecto
+  del compositing (~24–43 MB, todo en `WebKitWebProcess`) es el que cruza el umbral.
+  La versión de WebKit **no** explica el delta: `2.52.6` se instaló el 2026-10-18, **antes** de
+  las mediciones de 162.5 MB (27/11) y 169.1 MB (28/11). (Una versión anterior de esta ronda
+  atribuyó el salto al upgrade de WebKit; era incorrecto y queda corregido.)
+- La diferencia entre mis 182 MB y los 169.1 MB de la ronda 1, con el mismo binario, se explica
+  por el compositing/renderer efectivo del entorno al medir (Xorg/LLVMpipe), no por el producto.
+- Conclusión: AC-5 **no se sostiene** con compositing activo en este entorno, y **sí** con
+  compositing off. Antes de mergear hay que fijar el modo de medición (y de la app) de forma
+  explícita, porque el número depende de eso:
+  (a) medir con compositing off y fijarlo/registrarlo en `docs/memory.md` + ADR;
+  (b) subir el presupuesto con ADR justificado; o (c) reducirlo por producto.
+  No se toca el presupuesto desde la verificación.
 
 ## Cobertura, alcance y arquitectura
 
@@ -294,8 +305,9 @@ Firma: verificador independiente · 2026-11-29 · tip `564936c`
 
 > **Pendiente del humano.** Lo mecánico está verde (D1/D2/D3 muertas, AC-4 operado, gates y
 > CI OK). Quedan dos cosas que **no** puede cerrar el verificador:
-> 1. **AC-5** no cumple por defecto (~182 MB > 180). Decidir entre compositing off + ADR,
->    subir el presupuesto con ADR, o reducirlo por producto.
+> 1. **AC-5** depende del compositing: **no cumple** con compositing activo (~182 MB en `:0`,
+>    ~199 en `Xephyr`) y **sí cumple** con compositing off (~156–157 MB). Decidir y fijar el
+>    modo de medición (y si la app lo fija), con ADR. No es la versión de WebKit.
 > 2. **Cobertura del diff** (~3.4 %) está debajo del umbral de UI (70/60). Decidir si se
 >    acepta con deuda declarada o se rechaza para agregar tests de `TerminalPane`/IPC.
 >
