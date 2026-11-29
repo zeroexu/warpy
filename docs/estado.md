@@ -20,23 +20,19 @@
 
 ## En curso
 
-- **CARD-0001** (panel de terminal con PTY real) implementada en
-  `slice/CARD-0001-pty-pane`. Ronda 1 rechazó por D1/D2/D3; corregidos. **Ronda 2 ejecutada**
-  (2026-11-29, tip `564936c`): gates y CI verdes, D1/D2/D3 mueren, AC-1..AC-4 operados y
-  conformes. **Queda abierto:** AC-5 no cumple (~182 MB > 180) y la cobertura del diff es
-  ~3.4 %. Ver `docs/review-packet.md` § «Ronda 2» → «Pendiente del humano».
+- Nada en vuelo. **CARD-0001** (panel de terminal con PTY real) **cerrada como `done`** y
+  mergeada a `develop` (2026-11-29). Ronda 2 conforme: gates y CI verdes, D1/D2/D3 mueren,
+  AC-1..AC-4 operados, AC-5 corregido con compositing off (`ADR-0003`, mediana 159.0 MB).
 
 ## Próximo paso
 
-- **Decisión del humano** sobre los dos puntos abiertos de CARD-0001:
-  1. AC-5: depende del **compositing** del webview, no de la versión de WebKit. Con
-     compositing on: ~182 MB (`:0`), ~199 MB (`Xephyr`) → no cumple. Con compositing off:
-     ~156–157 MB → cumple. Fijar el modo de medición (y si la app lo fija) con ADR.
-  2. Cobertura del diff (~3.4 %, umbral UI 70/60): aceptar con deuda o rechazar para agregar
-     tests de `TerminalPane`/IPC.
-- Si se resuelve: merge a `develop` y `done`. Después, intake de CARD-0002 (pestañas múltiples).
-- Deuda declarada: journey del binario nativo (Tauri WebDriver) queda para una slice de
-  infraestructura de test.
+- Intake de **CARD-0002** (pestañas múltiples): crear la tarjeta con criterios aprobables y
+  rama `slice/CARD-0002-<slug>` desde `develop` actualizado.
+- Deudas declaradas, no bloquean:
+  - Deuda de **cobertura del diff** de CARD-0001 (~3.4 %), aceptada por el humano el
+    2026-11-29; atacar en una slice de testing (tests de `TerminalPane` e IPC).
+  - Journey del binario nativo (Tauri WebDriver) — slice de infraestructura de test.
+- Si CARD-0002 usa varias terminales, medir el escenario de 6 pestañas de `docs/memory.md`.
 
 ## Definición de hecho
 

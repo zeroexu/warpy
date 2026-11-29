@@ -1,6 +1,6 @@
 # CARD-0001: Panel de terminal con PTY real
 
-> **Slice:** qa · **Aprobada:** sí · **Rama:** `slice/CARD-0001-pty-pane`
+> **Slice:** done · **Aprobada:** sí · **Rama:** `slice/CARD-0001-pty-pane`
 
 ## Hipótesis
 
@@ -75,10 +75,12 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   `apps::commands::tests::too_many_sessions_maps_to_command_error` ... ok.
 - **AC-4:** `npx playwright test` → `AC-4 ... 1 passed`. Captura del panel con PTY real en
   release (bash prompt y estado «En ejecución»).
-- **AC-5:** PSS release idle, 30 s, una terminal: **162.5 MB** (≤ 180). Desglose: warpy 47.5 ·
-  WebKitWebProcess 90.2 · WebKitNetworkProcess 12.3 · bash 6.7 · wrapper 0.2. Medido con el
-  arnés de `docs/memory.md` sobre `target/release/warpy` construido con `npx tauri build
-  --no-bundle`.
+- **AC-5:** PSS release idle, 30 s, una terminal. Medición inicial el 2026-11-27 con
+  compositing heredado: **162.5 MB**. Re-verificado el 2026-11-29: con compositing activo el
+  árbol daba 181–199 MB (no cumplía); se fijó compositing off en el binario (`ADR-0003`) y se
+  re-midió con entorno limpio: **159.4 / 159.0 / 159.0 → mediana 159.0 MB ≤ 180**. Desglose:
+  warpy ~52 · WebKitWebProcess ~82 · WebKitNetworkProcess 16.7 · bash 6.4. Arnés de
+  `docs/memory.md` sobre `target/release/warpy` (`npx tauri build --no-bundle`).
 - **sha:** `08bf4f6` (implementación de la slice).
 - **Ronda 1 de verificación independiente:** **rechazada** por D1/D2/D3
   (`docs/review-packet.md`). Correcciones aplicadas y re-verificadas con mutación:
@@ -100,10 +102,10 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   fit addon, scrollback de 2.000 líneas, espejo accesible, panel enfocable/redimensionable y
   layout de barra de pestaña/panel/estado; tests Rust (unit + contract), test TS de scrollback
   y journey AC-4 con adaptador IPC falso; medición de PSS en release.
-- **Falta:** decisión del humano sobre AC-5 (presupuesto) y cobertura del diff. Journey del
-  binario nativo (Tauri WebDriver), que queda como deuda de infraestructura.
-- **Próximo paso:** decidir AC-5 + cobertura según `docs/review-packet.md` § «Ronda 2»;
-  no cerrar desde el worker.
+- **Falta:** journey del binario nativo (Tauri WebDriver), que queda como deuda de
+  infraestructura. Deuda aceptada: cobertura del diff (~3.4 %) debajo del umbral de UI
+  (decisión del humano, 2026-11-29); se ataca en una slice de testing, no bloquea esta.
+- **Próximo paso:** ninguna acción en esta slice. Intake de CARD-0002 (pestañas múltiples).
 - **Ronda 1:** rechazada por D1/D2/D3; corregidos y con mutaciones muertas. Vuelve a `qa`.
 - **Ronda 2 (2026-11-29, tip `564936c`, verificador independiente):**
   - Gates: `./scripts/check` OK · `./scripts/check --full` OK · CI PR #1 `check`/`journeys`
@@ -118,8 +120,10 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
     versión de WebKit (2.52.6 es del 18/10, anterior a estas mediciones).
   - **Cobertura del diff: ~3.4 %** (real 10.55 % líneas con `--coverage.include='src/**'`);
     el 95 % del paquete es solo `scrollback.ts` + `memory.ts`. Debajo del umbral de UI.
-  - Decisión propuesta: **revisar AC-5 + cobertura** antes de mergear. Detalle completo en
-    `docs/review-packet.md` § «Ronda 2».
+  - Decisión humana (2026-11-29): compositing off en el producto (`ADR-0003`) y cobertura
+    aceptada como deuda. Re-medido con el binario final: **159.4 / 159.0 / 159.0 → mediana
+    159.0 MB ≤ 180** con entorno limpio. AC-5 **cumple**.
+  - Detalle completo en `docs/review-packet.md` § «Ronda 2».
 - **Archivos tocados:** `src-tauri/src/{modules/terminal/**,apps/**,lib.rs}`,
   `src-tauri/tests/pty_contract.rs`, `src-tauri/Cargo.toml`, `src/shared/ipc/terminal.ts`,
   `src/features/terminal/**`, `src/app/App.tsx`, `src/main.tsx`, `src/i18n/locales/*.json`,

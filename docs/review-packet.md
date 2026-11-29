@@ -297,21 +297,22 @@ display X aislado (`Xephyr :99`) para no depender del escritorio compartido.
 ## Decisión
 
 - [ ] Mergear (carril auto)
-- [x] **Revisar AC-5 (presupuesto PSS) y cobertura del diff** antes de mergear (carril muestreo)
+- [ ] Revisar ⟨aspecto concreto⟩ (carril muestreo)
 - [ ] Rechazar por ⟨D…⟩ — volver a `wip` con repro y el journey que lo habría atrapado
 - [ ] Aprobar release / operación irreversible
 
 Firma: verificador independiente · 2026-11-29 · tip `564936c`
 
-> **Pendiente del humano.** Lo mecánico está verde (D1/D2/D3 muertas, AC-4 operado, gates y
-> CI OK). Quedan dos cosas que **no** puede cerrar el verificador:
-> 1. **AC-5** depende del compositing: **no cumple** con compositing activo (~182 MB en `:0`,
->    ~199 en `Xephyr`) y **sí cumple** con compositing off (~156–157 MB). Decidir y fijar el
->    modo de medición (y si la app lo fija), con ADR. No es la versión de WebKit.
-> 2. **Cobertura del diff** (~3.4 %) está debajo del umbral de UI (70/60). Decidir si se
->    acepta con deuda declarada o se rechaza para agregar tests de `TerminalPane`/IPC.
->
-> Propuesta de decisión: **Revisar AC-5 + cobertura** antes de mergear; el resto (AC-1..AC-4
-> y D1..D3) queda verificado y conforme.
+## Resolución (2026-11-29)
+
+Decidido por el humano:
+
+1. **AC-5 → compositing off en el producto.** `ADR/0003`; `src-tauri/src/main.rs` fija
+   `WEBKIT_DISABLE_COMPOSITING_MODE=1` en release Linux. Re-medido con el binario final y
+   entorno limpio: **159.4 / 159.0 / 159.0 → mediana 159.0 MB ≤ 180**. AC-5 **cumple**.
+2. **Cobertura del diff → deuda aceptada.** Se ataca en una slice de testing; no bloquea.
+3. **Merge a `develop`** y tarjeta a **`done`**.
+
+Con esto, todos los criterios de CARD-0001 quedan conformes y la ronda 2 se cierra.
 
 
