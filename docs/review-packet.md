@@ -1,56 +1,318 @@
-# Paquete de revisión — <CARD-ID>
+# Paquete de revisión — CARD-0001
 
-> Lo que recibe el humano no es el diff, es esta decisión. El diff se abre solo si hay
-> escalada o si este paquete no alcanza.
+> Verificación independiente sobre `slice/CARD-0001-pty-pane` (PR #1 → `develop`).
+> Checkout limpio en `52e83a0`, sin archivos sucios.
 
 ## Intención
 
-<Qué pedía la slice, en una o dos frases. Link a la tarjeta.>
+CARD-0001: panel de terminal con PTY real, ring buffer de 2 MiB por sesión, flow control,
+límite de 12 sesiones y medición de memoria. Tarjeta:
+`docs/cards/CARD-0001-terminal-pane.md`.
 
 ## Cambio
 
-- Ramas / PR: <...>
-- Diff stat: <N archivos, +X/−Y>
-- Módulos tocados: <...>
-- Fronteras o invariantes afectados: <... o "ninguno">
+- Ramas / PR: `slice/CARD-0001-pty-pane` → `develop`, PR #1 (`MERGEABLE`, `CLEAN`).
+- Diff stat: 42 archivos, +1879 / −39 (`develop...slice`).
+- Commits: `08bf4f6` (implementación) + `dc94428`, `5afb472`, `52e83a0` (soporte/evidencia).
+- Módulos tocados: núcleo Rust `terminal` (domain/application/infrastructure), `apps/*`,
+  UI `src/features/terminal/**`, `src/shared/ipc/**`, journeys y `scripts/check`.
+- Fronteras o invariantes afectados: borde IPC Rust↔UI; límites de memoria (ring 2 MiB,
+  scrollback 2000 líneas, 12 sesiones); reglas de dependencia.
 
 ## Verificación
 
-- `check`: <verde / rojo> · `check --full`: <verde / rojo / no aplica> · sha `<...>`
-- Tests: <N pasan, M fallan>
-- Cobertura diff: lines `<...>` · branches `<...>`
-- Cobertura global: `<...>` (ratchet: <subió / igual / bajó>)
-- Superficie operada: `<...>` (journeys `<n>` / criterios de UI `<m>`)
-- Mutation (si aplica): `<...>`
-- Journeys: `<n>` pasan / `<m>` fallan · bundles de fallo: <links>
-- Carril: <humano / muestreo / auto> · categoría: <...> (`docs/lanes.md`)
-- Evidencia: <links a logs/artefactos>
+- `check --full`: **verde** (exit 0) en checkout limpio, sha `52e83a0`.
+- Tests: **20 pasan, 0 fallan** — 6 TS (Vitest), 11 Rust unit, 2 arquitectura
+  (`dependency_rules`), 1 contract PTY (`spawn_echo_hola_and_exit_zero`).
+- Cobertura TS (`coverage-summary.json`): líneas 95 %, statements 91.66 %, funciones 100 %,
+  ramas 83.33 %. Alcance: solo `scrollback.ts` y `memory.ts`; no es cobertura global del repo.
+- Mutation: **3/3 sobreviven** (ver Defectos). Herramienta: mutación manual.
+- Journeys: 1 pasa / 0 fallan (`AC-4`, adaptador IPC falso).
+- CI: `check` pass 2m22s · `journeys` pass 2m42s (no skipped).
+- AC-5 (PSS release, idle 30 s, una terminal, `npx tauri build --no-bundle`):
+  **169.1 / 168.4 / 170.1 MB → mediana 169.1 MB ≤ 180**. Desglose típico: warpy 49–50,
+  WebKitWebProcess 98–100, WebKitNetworkProcess 13.8–14.2, bash 6.3.
 
 ## Operación del producto
 
-<Qué se operó de verdad, más allá de correr los specs. Journeys ejecutados, exploratoria
-realizada y qué se intentó romper. Si no se operó nada, decirlo: es el hallazgo.>
+- Se corrió `check --full`, que ejecuta el journey `AC-4` contra la webview con `VITE_IPC=fake`.
+- Se operó la app **release** para AC-5: tres lanzamientos, 30 s idle cada uno, una terminal
+  abierta, sin interacción durante la espera. Medición con el arnés de `docs/memory.md`.
+- **No** se operó a mano el camino de AC-4 (tipear `echo hola`, foco, resize) en la app real;
+  el journey fake y el contract PTY cubren partes distintas y eso queda declarado abajo.
 
 ## Riesgo
 
-<irreversible · sensible · cruza fronteras · deuda · ninguno>
+- **Bajo** para el código (cambio reversible). **Alto** para la confianza: tres criterios
+  declaran verificación que sus tests no sostienen (ver Defectos).
 
 ## Desvíos de la slice
 
-<Qué se hizo distinto de lo acordado y por qué. Si no hay, decirlo.>
+- Ninguno de alcance.
 
 ## Lo que NO está cubierto
 
-<Comportamiento sin test automático, red, concurrencia, usabilidad. Declararlo.>
+- Journey del binario nativo (Tauri WebDriver): deuda declarada en `docs/estado.md`.
+- Cobertura Rust (`cargo llvm-cov`) y mutation testing automatizado en el gate.
+- AC-4 verificado con IPC falso; el PTY real solo lo cubre AC-1 (contract test), no la UI.
 
 ## Bloqueos de permisos
 
-<Operaciones que el verificador intentó y fueron denegadas por permisos. Si no hubo,
-escribir "ninguno". No reintentar a ciegas ni buscar rodeos.>
+- Ninguno.
+
+## Defectos
+
+Criterio de calidad (`QUALITY.md` §0): un mutante que sobrevive es un agujero real. Se
+mutaron tres comportamientos del producto; los tres tests correspondientes siguieron verdes.
+
+### D1 — AC-2: el ring configurado no está pineado
+
+- Archivo: `src-tauri/src/modules/terminal/domain/flow_control.rs:167-183` (test con
+  `const CAP: usize = 2 * 1024 * 1024` local) y
+  `src-tauri/src/modules/terminal/domain/entities.rs:11` (`OUTPUT_RING_BYTES`).
+- Repro:
+
+  ```sh
+  sed -i 's/OUTPUT_RING_BYTES: usize = 2 \* 1024 \* 1024;/OUTPUT_RING_BYTES: usize = 1024 * 1024;/' \
+    src-tauri/src/modules/terminal/domain/entities.rs
+  cargo test --manifest-path src-tauri/Cargo.toml flow_control
+  ```
+
+- Esperado: rojo (el producto quedó con ring de 1 MiB).
+- Obtenido: `5 passed` (verde). Ningún test lee `OUTPUT_RING_BYTES`; el test usa su propia
+  constante y no hay nexo con `session_manager.rs:51`, que es quien configura el producto.
+
+### D2 — AC-3: el límite de 12 sesiones no está pineado
+
+- Archivo: `src-tauri/src/modules/terminal/application/session_manager.rs:198-205`.
+- Repro:
+
+  ```sh
+  sed -i 's/MAX_SESSIONS: usize = 12;/MAX_SESSIONS: usize = 13;/' \
+    src-tauri/src/modules/terminal/domain/entities.rs
+  cargo test --manifest-path src-tauri/Cargo.toml rejects_session_13_with_too_many_sessions
+  ```
+
+- Esperado: rojo (ahora acepta 13 sesiones).
+- Obtenido: `1 passed` (verde). El test hace `for _ in 0..MAX_SESSIONS` y asserta
+  `max: MAX_SESSIONS`: toda la aserción escala con la misma constante mutada.
+
+### D3 — AC-4: el journey no distingue la salida del eco tipeado
+
+- Archivo: `tests/journeys/terminal-pane.spec.ts:19-20` (`toContainText("\nhola")`) y el fake
+  en `src/shared/ipc/terminal.ts:175`.
+- Repro:
+
+  ```sh
+  sed -i '175s/.*/      this.emit("mutado\\r\\n");/' src/shared/ipc/terminal.ts
+  CI=1 npx playwright test
+  ```
+
+- Esperado: rojo (el fake ya no devuelve `hola` como salida del comando).
+- Obtenido: `1 passed` (verde). Instrumentado, el mirror renderiza
+  `"warpy$ echo hola\nmutado\nwarpy$ "`, que **no** contiene el literal `\nhola`.
+  `toContainText` normaliza whitespace (colapsa `\n`), así que termina matcheando el `hola`
+  de la línea tipeada `echo hola`. El comentario del test («el eco no alcanza») no se cumple.
+- Nota: las aserciones de foco y resize del mismo journey sí son reales (no se mutaron).
+
+## Fix sugerido (para el worker; el verificador no edita código)
+
+1. D2: en el test de AC-3 usar literales en vez de la constante — abrir exactamente `12` y
+   esperar `TooManySessions { max: 12 }`. Así, con `MAX_SESSIONS = 13`, el 13.º spawn tiene
+   éxito y `expect_err` falla.
+2. D1: en el test del ring, importar `OUTPUT_RING_BYTES` y afirmar
+   `assert_eq!(OUTPUT_RING_BYTES, 2 * 1024 * 1024)`, usando esa capacidad en
+   `RingBuffer::new` y en los asserts (`len`, `capacity`, snapshot). Con 1 MiB, el assert
+   falla.
+3. D3: reemplazar `toContainText("\nhola")` por texto crudo con reintento, p. ej.
+   `await expect.poll(async () => (await ui.output.textContent()) ?? "").toContain("\nhola\n");`
+   El texto correcto es `"warpy$ echo hola\nhola\nwarpy$ "`; el mutado no contiene `\nhola\n`.
+4. Volver a correr las tres mutaciones (deben morir) y `./scripts/check --full`.
+5. No debilitar ninguna aserción ni subir `retries` (`AGENTS.md`, reglas duras).
 
 ## Decisión pedida
 
 - [ ] Mergear (carril auto)
 - [ ] Revisar <aspecto concreto> (carril muestreo)
-- [ ] Rechazar por <motivo> (volver a `wip` con nota)
+- [x] **Rechazar por D1/D2/D3** (volver a `wip` con esta nota): AC-2, AC-3 y AC-4 no tienen
+      oráculo que detecte un cambio del producto. AC-1 y AC-5 se sostienen.
 - [ ] Aprobar release / operación irreversible
+
+---
+
+# Ronda 2 — re-verificación
+
+> **Esqueleto.** Completá solo lo marcado con `⟨…⟩`. No borres la ronda 1: es historial.
+> Regla: quien implementó no verifica; esta ronda la corre otro contexto (humano u otro
+> agente) sobre un checkout limpio.
+
+## Retomar rápido
+
+```bash
+git fetch origin
+git switch -C verify-c1-r2 origin/slice/CARD-0001-pty-pane
+git status --porcelain          # debe salir vacío
+npm ci --include=dev
+npx playwright install chromium
+./scripts/check --full          # esperado: check: OK (full)
+```
+
+Si retomás días después: el tip puede haber cambiado; anotá el sha que verificás.
+Tarjeta: `docs/cards/CARD-0001-terminal-pane.md` · Estado: `docs/estado.md`.
+
+## Entrada
+
+- Tip verificado: `564936ca7ebef094d39dc031894a5745071b7f6a` · Fecha: 2026-11-29 ·
+  Verificador: agente independiente (sesión nueva, sin historial de la implementación)
+- `git status --porcelain` vacío: **sí** (solo se excluyó `.commandcode/taste/`, no versionado)
+- Toolchain: rustc 1.99.1 · node 24.22 · `libwebkit2gtk-4.1-0` **2.52.6**
+  (la app **no** fija modo de compositing ni renderer: hereda el default del entorno).
+  Ver AC-5: la variable determinante es el compositing, no la versión de WebKit.
+
+## Gates
+
+| Gate | Comando | Resultado |
+| --- | --- | --- |
+| rápido | `./scripts/check` | **OK** (exit 0; tests, typecheck, lint, build, arquitectura, cobertura) |
+| completo | `./scripts/check --full` | **OK** (exit 0; + journey AC-4 `1 passed`) |
+| CI del PR | `gh pr checks 1` | `check` **pass** 2m28s · `journeys` **pass** 2m19s |
+
+## Mutaciones (las tres deben quedar ROJAS)
+
+```bash
+# D1 — ring del producto
+sed -i 's/OUTPUT_RING_BYTES: usize = 2 \* 1024 \* 1024;/OUTPUT_RING_BYTES: usize = 1024 * 1024;/' \
+  src-tauri/src/modules/terminal/domain/entities.rs
+cargo test --manifest-path src-tauri/Cargo.toml --lib ring_buffer_never_exceeds   # rojo esperado
+git restore src-tauri/src/modules/terminal/domain/entities.rs
+
+# D2 — límite de sesiones
+sed -i 's/MAX_SESSIONS: usize = 12;/MAX_SESSIONS: usize = 13;/' \
+  src-tauri/src/modules/terminal/domain/entities.rs
+cargo test --manifest-path src-tauri/Cargo.toml --lib rejects_session_13          # rojo esperado
+git restore src-tauri/src/modules/terminal/domain/entities.rs
+
+# D3 — salida del fake (si cambió el archivo, ubicá la línea con:
+#   grep -n 'command.slice("echo "' src/shared/ipc/terminal.ts)
+sed -i '175s/.*/      this.emit("mutado\\r\\n");/' src/shared/ipc/terminal.ts
+npx playwright test                                                              # rojo esperado
+git restore src/shared/ipc/terminal.ts
+```
+
+| Mutación | Esperado | Obtenido |
+| --- | --- | --- |
+| D1 | rojo | **rojo** — `assertion failed: el producto debe configurar el ring en 2 MiB`, `left: 1048576 right: 2097152` |
+| D2 | rojo | **rojo** — `rejects_session_13_with_too_many_sessions`, `left: 13 right: 12` |
+| D3 | rojo + bundle | **rojo** — `expect(received).toContain(expected)`; bundle en `artifacts/journeys/terminal-pane-AC-4-…/` (trace.zip, screenshot, video, error-context.md) |
+
+Las tres murieron y cada `git restore` dejó el árbol limpio (`git status --porcelain` vacío
+tras cada mutación). D1/D2/D3 de la ronda 1 quedan cerrados.
+
+## Operación manual (AC-4)
+
+Ejecutado sobre el binario **release** (`npx tauri build --no-bundle`), PTY real, en un
+display X aislado (`Xephyr :99`) para no depender del escritorio compartido.
+
+- [x] `echo hola` muestra `hola` como **línea de salida** (no solo el texto tipeado):
+      `zeroexu@ali-yoga:~$ echo hola` → `hola` → prompt nuevo.
+- [x] Clic en el panel y tipear de nuevo: foco en el terminal (un clic alcanza; `echo dos`
+      → `dos` sin volver a clickear).
+- [x] `Tab` al separador + ↑/↓ cambia la altura (el separador pasó de y≈471 a y≈595 con
+      `focus-visible` azul); resize de ventana (1100→320 px) reacomoda xterm.
+- [x] `exit` → **“Terminado”**; `exec kill -9 $$` → **“Error”** (chip rojo).
+      Nota: `bash -c 'kill -9 $$'` mata solo al bash hijo y el shell de la sesión sigue vivo
+      (`Terminado (killed)` en pantalla, estado correcto “En ejecución”); el criterio se cumple
+      con `exec`, que reemplaza el shell y termina la sesión con señal.
+- Exploratoria (salida de 10 MB, unicode, ANSI, viewport 320 px, idioma):
+  - 10 MB (`yes | head -c 10000000`): la UI sigue respondiendo, scroll acotado por el
+    scrollback de 2.000 líneas, sin cuelgue.
+  - Unicode real: `printf 'ñandú ✓ 你好\n'` renderiza correcto.
+  - ANSI: `printf '\033[31mrojo\033[0m normal\n'` colorea solo `rojo`.
+  - Viewport 320 px: layout y terminal se reacomodan sin overflow.
+  - Idioma: labels (`Terminal 1`, `En ejecución`, `Listo`, `Presupuesto de memoria`) salen de
+    claves i18n; `check:i18n` verde en el gate.
+- Hallazgos: **ninguno** en AC-4. El único defecto de esta ronda es de presupuesto (AC-5).
+
+## AC-5 (PSS)
+
+- Build: **release** (`npx tauri build --no-bundle`) — el presupuesto se evalúa en release.
+- Arnés de `docs/memory.md`, raíz = PID del binario, idle 30 s, una terminal:
+
+  | Condición | Mediciones (3) | Mediana | ≤ 180 MB |
+  | --- | --- | --- | --- |
+  | `:0` (Xorg real), compositing **on** | 182.7 / 182.3 / 182.0 MB | **182.3 MB** | **no** |
+  | `:0`, compositing **off** | 157.1 / 156.9 MB | **~157 MB** | sí |
+  | `Xephyr :99`, compositing **on** | 199.1 / 198.2 MB | **~198.6 MB** | no |
+  | `Xephyr :99`, compositing **off** | 155.8 / 155.8 MB | **155.8 MB** | sí |
+
+- Desglose (`:0`, compositing on): `warpy` 53.8 · `WebKitWebProcess` 105.8 ·
+  `WebKitNetworkProcess` 16.7 · `bash` 6.4 MB. Con compositing off, `WebKitWebProcess` baja a
+  ~82 MB y `warpy` a ~52 MB.
+- **Hallazgo (bloquea AC-5 tal como está medido hoy):** en release **con compositing activo**
+  el árbol da **~182 MB** (`:0`) y **~199 MB** (`Xephyr`), por encima del presupuesto de 180 de
+  `ADR/0002`, y ~13–20 MB sobre los 162.5 MB que declara la tarjeta y los 169.1 MB de la ronda
+  1. **Con compositing off entra con holgura en todos los displays** (~156–157 MB).
+- **Causa: el compositing del webview, no la versión de WebKit.** Un experimento 2×2
+  (display × compositing) lo aísla: el mismo binario da 181.4/181.2 MB (`:0`, compositing on)
+  y 157.1/156.9 MB (`:0`, compositing off); en `Xephyr` 199.1/198.2 vs 155.8/155.8. El efecto
+  del compositing (~24–43 MB, todo en `WebKitWebProcess`) es el que cruza el umbral.
+  La versión de WebKit **no** explica el delta: `2.52.6` se instaló el 2026-10-18, **antes** de
+  las mediciones de 162.5 MB (27/11) y 169.1 MB (28/11). (Una versión anterior de esta ronda
+  atribuyó el salto al upgrade de WebKit; era incorrecto y queda corregido.)
+- La diferencia entre mis 182 MB y los 169.1 MB de la ronda 1, con el mismo binario, se explica
+  por el compositing/renderer efectivo del entorno al medir (Xorg/LLVMpipe), no por el producto.
+- Conclusión: AC-5 **no se sostiene** con compositing activo en este entorno, y **sí** con
+  compositing off. Antes de mergear hay que fijar el modo de medición (y de la app) de forma
+  explícita, porque el número depende de eso:
+  (a) medir con compositing off y fijarlo/registrarlo en `docs/memory.md` + ADR;
+  (b) subir el presupuesto con ADR justificado; o (c) reducirlo por producto.
+  No se toca el presupuesto desde la verificación.
+
+## Cobertura, alcance y arquitectura
+
+- **Cobertura del diff: no se puede afirmar que esté sobre el umbral.** El gate mide solo
+  `scrollback.ts` y `memory.ts` (95 % líneas, 83.33 % ramas). Con
+  `--coverage.include='src/**/*.{ts,tsx}'` la cobertura real es **10.55 % líneas / 14.28 %
+  ramas**, y sobre las líneas agregadas del diff (proxy por statement) **≈3.4 %**. Puntos
+  clave sin cobertura V8: `TerminalPane.tsx` (164 líneas, 0 %), `src/shared/ipc/terminal.ts`
+  (190 líneas, 0 %), `App.tsx`, `main.tsx`. El journey AC-4 cubre parte del render, pero el
+  journey **no** cuenta para esta métrica (v8 no instrumenta Playwright).
+  El 95 % del paquete es cierto pero **solo de dos archivos**; no es cobertura del diff.
+- Ratchet global: la cifra global real es 10.55 %; no hay registro previo versionado contra el
+  cual comparar "no bajó", así que el ratchet no es verificable todavía.
+- Cambios fuera de alcance: **ninguno** funcional. Sí hay soporte de slice:
+  `scripts/check`, `playwright.config.ts`, `vite.config.ts`, fixtures/selectors de test.
+- Reglas de dependencia y borde IPC: **OK** — `direct_dependencies_have_no_network_or_telemetry`
+  y `domain_does_not_depend_on_infrastructure` en verde; la UI usa `createTerminalIpc()` como
+  único borde (D0: `TerminalPane` solo habla por `TerminalIpc`).
+- Superficie operada: `superficie=terminal: journeys=1, criterios_ui=1 -> operated=100`
+  (solo hay un criterio de UI en esta slice; el journey lo cubre).
+
+## Bloqueos de permisos
+
+- **ninguno**. (Nota de entorno, no de permisos: el escritorio `:0` estaba compartido con otra
+  sesión de agente que robaba foco; AC-4 se operó en un display X aislado `Xephyr :99`. Se
+  restauro la disposición de ventanas al terminar.)
+
+## Decisión
+
+- [ ] Mergear (carril auto)
+- [ ] Revisar ⟨aspecto concreto⟩ (carril muestreo)
+- [ ] Rechazar por ⟨D…⟩ — volver a `wip` con repro y el journey que lo habría atrapado
+- [ ] Aprobar release / operación irreversible
+
+Firma: verificador independiente · 2026-11-29 · tip `564936c`
+
+## Resolución (2026-11-29)
+
+Decidido por el humano:
+
+1. **AC-5 → compositing off en el producto.** `ADR/0003`; `src-tauri/src/main.rs` fija
+   `WEBKIT_DISABLE_COMPOSITING_MODE=1` en release Linux. Re-medido con el binario final y
+   entorno limpio: **159.4 / 159.0 / 159.0 → mediana 159.0 MB ≤ 180**. AC-5 **cumple**.
+2. **Cobertura del diff → deuda aceptada.** Se ataca en una slice de testing; no bloquea.
+3. **Merge a `develop`** y tarjeta a **`done`**.
+
+Con esto, todos los criterios de CARD-0001 quedan conformes y la ronda 2 se cierra.
+
+

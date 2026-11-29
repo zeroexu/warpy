@@ -13,6 +13,30 @@ página compartida se reparte entre los procesos que la mapean.
 Medición del scaffold (2026-11-27, dev, sin PTY): **≈ 149 MB PSS**; el mismo árbol daba
 ≈ 394 MB sumando RSS. La diferencia es casi toda memoria compartida.
 
+## Mediciones registradas
+
+| Fecha | Build | Escenario | PSS |
+| --- | --- | --- | --- |
+| 2026-11-27 | dev, Vite | scaffold idle, sin PTY | ≈ 149 MB |
+| 2026-11-27 | dev, Vite | CARD-0001: idle, 1 terminal (bash) | 198.8 MB |
+| 2026-11-27 | release (`npx tauri build --no-bundle`) | CARD-0001: idle, 1 terminal (bash) | **162.5 MB** |
+| 2026-11-29 | release, compositing **ON** (heredado del entorno) | CARD-0001: idle, 1 terminal | 181–199 MB (no cumple) |
+| 2026-11-29 | release, compositing **OFF** fijado por el binario | CARD-0001: idle, 1 terminal | **159.0 MB** |
+
+**Modo de compositing (su medición es obligatoria).** Desde `ADR/0003`, el binario de release en
+Linux fija `WEBKIT_DISABLE_COMPOSITING_MODE=1`. Antes de eso el PSS dependía del entorno: con
+compositing activo el árbol daba ~181 MB en `:0` y ~199 MB en `Xephyr` (por encima del
+presupuesto); con compositing desactivado, ~156–157 MB. Medido con el binario de `ADR-0003`
+y entorno limpio (`env -u WEBKIT_DISABLE_COMPOSITING_MODE`): **159.4 / 159.0 / 159.0 →
+mediana 159.0 MB**, dentro de 180. Registrar siempre el modo.
+
+La diferencia dev/release (~36 MB) es Vite, HMR y devtools del webview; no es una regresión
+del producto. **El presupuesto de `ADR/0002` se evalúa en release.** Desglose release
+(compositing off): `warpy` ~52 · `WebKitWebProcess` ~82 · `WebKitNetworkProcess` 16.7 ·
+`bash` 6.4 MB.
+
+Falta medir los escenarios de 6 pestañas y salida grande, que dependen de CARD-0002+.
+
 ## Escenarios
 
 1. **idle**: app abierta, una terminal, prompt sin salida, 30 s de reposo.

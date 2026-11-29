@@ -16,7 +16,7 @@ export default defineConfig({
   reporter: [
     ["list"],
     ["json", { outputFile: "artifacts/journeys/report.json" }],
-    ["html", { outputFolder: "artifacts/journeys/html", open: "never" }],
+    ["html", { outputFolder: "artifacts/journey-report", open: "never" }],
   ],
   use: {
     baseURL: BASE_URL,
@@ -35,10 +35,15 @@ export default defineConfig({
   ],
   webServer: {
     // Instancia efímera: base de datos y storage temporales, red externa desactivada.
-    command: process.env.JOURNEY_SERVER_CMD ?? "npm run dev -- --port 4310 --strictPort",
+    // Host explícito: en CI `localhost` puede resolver a ::1 y Playwright sondea 127.0.0.1.
+    command:
+      process.env.JOURNEY_SERVER_CMD ??
+      "npm run dev -- --port 4310 --strictPort --host 127.0.0.1",
     url: BASE_URL,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    stdout: "pipe",
+    stderr: "pipe",
     env: {
       NODE_ENV: "test",
       APP_ENV: "test",

@@ -1,0 +1,57 @@
+.terminal-pane {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--color-surface);
+}
+
+.terminal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--space-1) var(--space-3);
+  border-bottom: var(--border-hairline) solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--font-xs);
+}
+
+.terminal-state[data-state="error"] {
+  color: var(--color-danger);
+}
+
+.terminal-state[data-state="done"] {
+  color: var(--color-text-muted);
+}
+
+.terminal-viewport {
+  padding: var(--space-2);
+  overflow: hidden;
+  background: var(--color-surface);
+}
+
+.terminal-resizer {
+  height: var(--space-2);
+  flex: 0 0 auto;
+  background: var(--color-border);
+  cursor: row-resize;
+}
+
+.terminal-resizer:focus-visible {
+  outline: var(--border-thick) solid var(--color-focus);
+  outline-offset: 0;
+}
+
+.terminal-mirror {
+  position: absolute;
+  overflow: hidden;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  clip-path: inset(50%);
+  white-space: pre-wrap;
+}

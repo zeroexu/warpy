@@ -25,6 +25,26 @@
       "memoryBudget": "Presupuesto de memoria: ≤ 180 MB idle"
     }
   },
+  "terminal": {
+    "panel": {
+      "label": "Terminal"
+    },
+    "input": {
+      "label": "Entrada del terminal"
+    },
+    "output": {
+      "label": "Salida del terminal"
+    },
+    "resize": {
+      "label": "Redimensionar el panel del terminal"
+    },
+    "state": {
+      "running": "En ejecución",
+      "waiting_input": "Esperando entrada",
+      "done": "Terminado",
+      "error": "Error"
+    }
+  },
   "menu": {
     "file": {
       "new": "Nuevo",

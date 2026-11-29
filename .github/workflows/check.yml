@@ -1,6 +1,7 @@
 name: check
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [develop, main]
@@ -33,7 +34,7 @@ jobs:
   journeys:
     runs-on: ubuntu-latest
     needs: check
-    if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'journeys') || vars.ALWAYS_RUN_JOURNEYS == 'true'
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'journeys') || vars.ALWAYS_RUN_JOURNEYS == 'true'
     steps:
       - uses: actions/checkout@v4
 

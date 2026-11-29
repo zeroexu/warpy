@@ -7,6 +7,7 @@ import "./design/base.css";
 import "./design/themes/dark.css";
 import "./i18n";
 import "./app/app.css";
+import "./features/terminal/terminal.css";
 
 import { App } from "./app/App";
 

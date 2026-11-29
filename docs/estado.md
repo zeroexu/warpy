@@ -20,13 +20,19 @@
 
 ## En curso
 
-- Nada implementado todavía. Scaffold de la fábrica + arquitectura + ADRs + roadmap.
+- Nada en vuelo. **CARD-0001** (panel de terminal con PTY real) **cerrada como `done`** y
+  mergeada a `develop` (2026-11-29). Ronda 2 conforme: gates y CI verdes, D1/D2/D3 mueren,
+  AC-1..AC-4 operados, AC-5 corregido con compositing off (`ADR-0003`, mediana 159.0 MB).
 
 ## Próximo paso
 
-- Aprobar `docs/cards/CARD-0001-terminal-pane.md` (cambiar `Aprobada: no` por `sí`).
-- Implementar CARD-0001 en una rama `slice/CARD-0001-pty-pane` derivada de `develop`.
-- Medir PSS en el primer build con el arnés de `docs/memory.md` y registrar la línea base.
+- Intake de **CARD-0002** (pestañas múltiples): crear la tarjeta con criterios aprobables y
+  rama `slice/CARD-0002-<slug>` desde `develop` actualizado.
+- Deudas declaradas, no bloquean:
+  - Deuda de **cobertura del diff** de CARD-0001 (~3.4 %), aceptada por el humano el
+    2026-11-29; atacar en una slice de testing (tests de `TerminalPane` e IPC).
+  - Journey del binario nativo (Tauri WebDriver) — slice de infraestructura de test.
+- Si CARD-0002 usa varias terminales, medir el escenario de 6 pestañas de `docs/memory.md`.
 
 ## Definición de hecho
 
@@ -38,8 +44,8 @@ explícitamente y se registra como deuda con dueño.
 
 ## Pendiente / fuera de alcance
 
-- Primer journey real (llega con CARD-0001/0002).
-- Arnés de medición de memoria (`docs/memory.md`).
+- Journey del binario nativo (Tauri WebDriver) — deuda de infraestructura de test.
+- Escenarios de memoria de 6 pestañas y salida grande (CARD-0002+).
 - Cobertura Rust (`cargo llvm-cov`).
 - Firma y empaquetado (`.deb`, AppImage) — fase de distribución.
 
@@ -47,11 +53,18 @@ explícitamente y se registra como deuda con dueño.
 
 - 2026-11-27, scaffold en dev (Vite + `target/debug/warpy`, sin PTY): **≈ 149 MB PSS** para el
   árbol app + WebKit. Entra en el presupuesto de 180 MB.
-- Medición: `docs/memory.md`. Falta la misma medición con el PTY real (CARD-0001) y en release.
+- 2026-11-27, CARD-0001 en release (`npx tauri build --no-bundle`), idle 30 s con una
+  terminal: **162.5 MB PSS** (≤ 180). En dev la misma escena da 198.8 MB por Vite/HMR.
+- 2026-11-29, CARD-0001 re-verificada en release, idle 30 s, una terminal. La variable
+  determinante es el **compositing**: con compositing on **182.3 MB** (`:0`) / ~198.6 MB
+  (`Xephyr`) → no cumple; con `WEBKIT_DISABLE_COMPOSITING_MODE=1` **~156–157 MB** → cumple.
+  El delta está en `WebKitWebProcess`. No lo explica la versión de WebKit.
+- Detalle y desglose: `docs/memory.md`.
 
 ## Entorno
 
-- Linux (WebKitGTK 4.1, libsoup 3).
+- Linux (WebKitGTK 4.1 **2.52.6**, libsoup 3). Al medir AC-5, registrar el modo de
+  **compositing** del entorno: es la variable que mueve el PSS ~25–40 MB.
 - Rust 1.99 y Node 24 en la máquina de desarrollo.
 - `NODE_ENV=production` está seteado en el entorno: `npm i -D` omite devDependencies.
   Usar siempre `npm install --include=dev`.

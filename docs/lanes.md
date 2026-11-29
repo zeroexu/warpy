@@ -33,15 +33,13 @@ nuevo. Sin discusión, sin excepción, sin "era distinto".
 
 | Categoría | Superficie | Escalón | Slices verdes | Escapes | Último cambio | Nota |
 | --- | --- | --- | --- | --- | --- | --- |
-| <ABM de entidad> | <pantalla> | humano | 0 | 0 | <fecha> | <...> |
-| <validación de formulario> | <pantalla> | humano | 0 | 0 | <fecha> | <...> |
-| <endpoint de lectura> | <API> | humano | 0 | 0 | <fecha> | <...> |
+| terminal PTY (núcleo + UI) | panel de terminal | humano | 1 | 0 | 2026-11-29 | CARD-0001; ronda 2 conforme |
 
 ## Historial
 
 | Fecha | Categoría | De | A | Motivo | Evidencia |
 | --- | --- | --- | --- | --- | --- |
-| <fecha> | <categoría> | — | humano | alta inicial | — |
+| 2026-11-29 | terminal PTY (núcleo + UI) | — | humano | alta inicial (CARD-0001, 1 slice verde, 0 escapes) | `docs/review-packet.md` ronda 2 |
 
 ## Reglas
 
