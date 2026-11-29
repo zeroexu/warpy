@@ -21,18 +21,22 @@
 ## En curso
 
 - Nada en vuelo. **CARD-0001** (panel de terminal con PTY real) **cerrada como `done`** y
-  mergeada a `develop` (2026-11-29). Ronda 2 conforme: gates y CI verdes, D1/D2/D3 mueren,
-  AC-1..AC-4 operados, AC-5 corregido con compositing off (`ADR-0003`, mediana 159.0 MB).
+  mergeada a `develop` (2026-11-29, `7df9fba`). Ronda 2 conforme: gates y CI verdes, D1/D2/D3
+  mueren, AC-1..AC-4 operados, AC-5 con compositing off (`ADR-0003`, mediana 159.0 MB).
+- **CARD-0002** (pestañas y splits) en intake: tarjeta
+  `docs/cards/CARD-0002-tabs-and-splits.md`, `Slice: propuesta · Aprobada: no`.
 
 ## Próximo paso
 
-- Intake de **CARD-0002** (pestañas múltiples): crear la tarjeta con criterios aprobables y
-  rama `slice/CARD-0002-<slug>` desde `develop` actualizado.
+- **Aprobar los criterios de CARD-0002** (8 AC: modelo de panes, crear/cambiar/cerrar pestaña,
+  splits, límite de 12, PSS de 6 pestañas ≤ 400 MB y ≤ 30 MB marginal, resize por pane).
+  Es lo único que falta para que `/next` abra `slice/CARD-0002-<slug>` desde `develop`.
 - Deudas declaradas, no bloquean:
   - Deuda de **cobertura del diff** de CARD-0001 (~3.4 %), aceptada por el humano el
     2026-11-29; atacar en una slice de testing (tests de `TerminalPane` e IPC).
   - Journey del binario nativo (Tauri WebDriver) — slice de infraestructura de test.
-- Si CARD-0002 usa varias terminales, medir el escenario de 6 pestañas de `docs/memory.md`.
+- AC-7 de CARD-0002 es la medición de 6 pestañas pendiente de `docs/memory.md`; se hace en esa
+  slice.
 
 ## Definición de hecho
 

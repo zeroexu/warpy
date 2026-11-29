@@ -24,6 +24,8 @@ Resultado: varias sesiones en la misma ventana, con foco y resize independientes
 Gate: journey de crear/cerrar/cambiar pestaña; el costo marginal por terminal entra en el
 presupuesto.
 
+Tarjeta: `docs/cards/CARD-0002-tabs-and-splits.md` (intake 2026-11-29, pendiente de aprobación).
+
 ### CARD-0003 — Bloques de comando
 
 Resultado: cada comando es un bloque con duración, exit code y copia.
