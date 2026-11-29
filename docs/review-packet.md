@@ -162,16 +162,19 @@ Tarjeta: `docs/cards/CARD-0001-terminal-pane.md` · Estado: `docs/estado.md`.
 
 ## Entrada
 
-- Tip verificado: `⟨sha⟩` · Fecha: ⟨AAAA-MM-DD⟩ · Verificador: ⟨nombre/contexto⟩
-- `git status --porcelain` vacío: ⟨sí/no⟩
+- Tip verificado: `564936ca7ebef094d39dc031894a5745071b7f6a` · Fecha: 2026-11-29 ·
+  Verificador: agente independiente (sesión nueva, sin historial de la implementación)
+- `git status --porcelain` vacío: **sí** (solo se excluyó `.commandcode/taste/`, no versionado)
+- Toolchain: rustc 1.99.1 · node 24.22 · `libwebkit2gtk-4.1-0` **2.52.6**
+  (la tarjeta midió PSS con 2.50.3; ver AC-5).
 
 ## Gates
 
 | Gate | Comando | Resultado |
 | --- | --- | --- |
-| rápido | `./scripts/check` | ⟨OK / falla⟩ |
-| completo | `./scripts/check --full` | ⟨OK / falla⟩ |
-| CI del PR | `gh pr checks 1` | ⟨check / journeys⟩ |
+| rápido | `./scripts/check` | **OK** (exit 0; tests, typecheck, lint, build, arquitectura, cobertura) |
+| completo | `./scripts/check --full` | **OK** (exit 0; + journey AC-4 `1 passed`) |
+| CI del PR | `gh pr checks 1` | `check` **pass** 2m28s · `journeys` **pass** 2m19s |
 
 ## Mutaciones (las tres deben quedar ROJAS)
 
@@ -197,42 +200,106 @@ git restore src/shared/ipc/terminal.ts
 
 | Mutación | Esperado | Obtenido |
 | --- | --- | --- |
-| D1 | rojo | ⟨…⟩ |
-| D2 | rojo | ⟨…⟩ |
-| D3 | rojo + bundle | ⟨…⟩ |
+| D1 | rojo | **rojo** — `assertion failed: el producto debe configurar el ring en 2 MiB`, `left: 1048576 right: 2097152` |
+| D2 | rojo | **rojo** — `rejects_session_13_with_too_many_sessions`, `left: 13 right: 12` |
+| D3 | rojo + bundle | **rojo** — `expect(received).toContain(expected)`; bundle en `artifacts/journeys/terminal-pane-AC-4-…/` (trace.zip, screenshot, video, error-context.md) |
+
+Las tres murieron y cada `git restore` dejó el árbol limpio (`git status --porcelain` vacío
+tras cada mutación). D1/D2/D3 de la ronda 1 quedan cerrados.
 
 ## Operación manual (AC-4)
 
-- [ ] `echo hola` muestra `hola` como **línea de salida** (no solo el texto tipeado).
-- [ ] Clic en el panel y tipear de nuevo: foco en el terminal.
-- [ ] Tab al separador + ↑/↓ cambia la altura; resize de ventana reacomoda xterm.
-- [ ] `exit` → “Terminado”; `bash -c 'kill -9 $$'` → “Error”.
+Ejecutado sobre el binario **release** (`npx tauri build --no-bundle`), PTY real, en un
+display X aislado (`Xephyr :99`) para no depender del escritorio compartido.
+
+- [x] `echo hola` muestra `hola` como **línea de salida** (no solo el texto tipeado):
+      `zeroexu@ali-yoga:~$ echo hola` → `hola` → prompt nuevo.
+- [x] Clic en el panel y tipear de nuevo: foco en el terminal (un clic alcanza; `echo dos`
+      → `dos` sin volver a clickear).
+- [x] `Tab` al separador + ↑/↓ cambia la altura (el separador pasó de y≈471 a y≈595 con
+      `focus-visible` azul); resize de ventana (1100→320 px) reacomoda xterm.
+- [x] `exit` → **“Terminado”**; `exec kill -9 $$` → **“Error”** (chip rojo).
+      Nota: `bash -c 'kill -9 $$'` mata solo al bash hijo y el shell de la sesión sigue vivo
+      (`Terminado (killed)` en pantalla, estado correcto “En ejecución”); el criterio se cumple
+      con `exec`, que reemplaza el shell y termina la sesión con señal.
 - Exploratoria (salida de 10 MB, unicode, ANSI, viewport 320 px, idioma):
-  ⟨qué probé y qué pasó⟩
-- Hallazgos: ⟨ninguno / defecto con repro⟩
+  - 10 MB (`yes | head -c 10000000`): la UI sigue respondiendo, scroll acotado por el
+    scrollback de 2.000 líneas, sin cuelgue.
+  - Unicode real: `printf 'ñandú ✓ 你好\n'` renderiza correcto.
+  - ANSI: `printf '\033[31mrojo\033[0m normal\n'` colorea solo `rojo`.
+  - Viewport 320 px: layout y terminal se reacomodan sin overflow.
+  - Idioma: labels (`Terminal 1`, `En ejecución`, `Listo`, `Presupuesto de memoria`) salen de
+    claves i18n; `check:i18n` verde en el gate.
+- Hallazgos: **ninguno** en AC-4. El único defecto de esta ronda es de presupuesto (AC-5).
 
 ## AC-5 (PSS)
 
-- Build: ⟨release (`npx tauri build --no-bundle`) / dev — el presupuesto es release⟩
-- Mediciones (3): ⟨x / y / z MB⟩ → mediana ⟨MB⟩ ≤ 180: ⟨sí/no⟩
-- Desglose: ⟨warpy / WebKitWebProcess / WebKitNetworkProcess / bash⟩
+- Build: **release** (`npx tauri build --no-bundle`) — el presupuesto se evalúa en release.
+- Arnés de `docs/memory.md`, raíz = PID del binario, idle 30 s, una terminal:
+
+  | Condición | Mediciones (3) | Mediana | ≤ 180 MB |
+  | --- | --- | --- | --- |
+  | tal cual (por defecto) | 182.7 / 182.3 / 182.0 MB | **182.3 MB** | **no** |
+  | repetición de control | 183.5 / 182.7 / 182.0 MB | **182.7 MB** | **no** |
+  | `WEBKIT_DISABLE_COMPOSITING_MODE=1` | 160.2 / 159.8 / 161.6 MB | **160.2 MB** | sí |
+
+- Desglose (por defecto): `warpy` 53.8 · `WebKitWebProcess` 105.8 · `WebKitNetworkProcess`
+  16.7 · `bash` 6.4 MB. Con compositing off: `WebKitWebProcess` baja a ~82 MB.
+- **Hallazgo (bloquea AC-5 tal como está medido hoy):** en release por defecto el árbol da
+  **~182 MB**, por encima del presupuesto de 180 de `ADR/0002`, y ~20 MB sobre los 162.5 MB
+  que declara la tarjeta. La diferencia se explica por dos cosas:
+  1. **Entorno:** `libwebkit2gtk-4.1-0` subió de **2.50.3 → 2.52.6** (upgrade del 2026-10-18,
+     posterior a la medición declarada del 27/11). El costo está en `WebKitWebProcess`.
+  2. **Compositing por defecto:** con `WEBKIT_DISABLE_COMPOSITING_MODE=1` el árbol entra
+     (≈160 MB), lo que confirma que el excedente es del webview, no del núcleo.
+- Conclusión: AC-5 **no se sostiene** en este entorno con la configuración por defecto. Hay
+  que decidir entre (a) fijar/medir con compositing off y registrarlo en `docs/memory.md` +
+  ADR, (b) subir el presupuesto con ADR justificado, o (c) reducirlo por producto. No se
+  toca el presupuesto desde la verificación.
 
 ## Cobertura, alcance y arquitectura
 
-- Diff cubierto sobre umbral / global no bajó: ⟨…⟩
-- Cambios fuera de alcance: ⟨ninguno / …⟩
-- Reglas de dependencia y borde IPC: ⟨OK / hallazgo⟩
+- **Cobertura del diff: no se puede afirmar que esté sobre el umbral.** El gate mide solo
+  `scrollback.ts` y `memory.ts` (95 % líneas, 83.33 % ramas). Con
+  `--coverage.include='src/**/*.{ts,tsx}'` la cobertura real es **10.55 % líneas / 14.28 %
+  ramas**, y sobre las líneas agregadas del diff (proxy por statement) **≈3.4 %**. Puntos
+  clave sin cobertura V8: `TerminalPane.tsx` (164 líneas, 0 %), `src/shared/ipc/terminal.ts`
+  (190 líneas, 0 %), `App.tsx`, `main.tsx`. El journey AC-4 cubre parte del render, pero el
+  journey **no** cuenta para esta métrica (v8 no instrumenta Playwright).
+  El 95 % del paquete es cierto pero **solo de dos archivos**; no es cobertura del diff.
+- Ratchet global: la cifra global real es 10.55 %; no hay registro previo versionado contra el
+  cual comparar "no bajó", así que el ratchet no es verificable todavía.
+- Cambios fuera de alcance: **ninguno** funcional. Sí hay soporte de slice:
+  `scripts/check`, `playwright.config.ts`, `vite.config.ts`, fixtures/selectors de test.
+- Reglas de dependencia y borde IPC: **OK** — `direct_dependencies_have_no_network_or_telemetry`
+  y `domain_does_not_depend_on_infrastructure` en verde; la UI usa `createTerminalIpc()` como
+  único borde (D0: `TerminalPane` solo habla por `TerminalIpc`).
+- Superficie operada: `superficie=terminal: journeys=1, criterios_ui=1 -> operated=100`
+  (solo hay un criterio de UI en esta slice; el journey lo cubre).
 
 ## Bloqueos de permisos
 
-- ⟨ninguno / …⟩
+- **ninguno**. (Nota de entorno, no de permisos: el escritorio `:0` estaba compartido con otra
+  sesión de agente que robaba foco; AC-4 se operó en un display X aislado `Xephyr :99`. Se
+  restauro la disposición de ventanas al terminar.)
 
 ## Decisión
 
 - [ ] Mergear (carril auto)
-- [ ] Revisar ⟨aspecto concreto⟩ (carril muestreo)
+- [x] **Revisar AC-5 (presupuesto PSS) y cobertura del diff** antes de mergear (carril muestreo)
 - [ ] Rechazar por ⟨D…⟩ — volver a `wip` con repro y el journey que lo habría atrapado
 - [ ] Aprobar release / operación irreversible
 
-Firma: ⟨verificador⟩ · ⟨fecha⟩ · tip `⟨sha⟩`
+Firma: verificador independiente · 2026-11-29 · tip `564936c`
+
+> **Pendiente del humano.** Lo mecánico está verde (D1/D2/D3 muertas, AC-4 operado, gates y
+> CI OK). Quedan dos cosas que **no** puede cerrar el verificador:
+> 1. **AC-5** no cumple por defecto (~182 MB > 180). Decidir entre compositing off + ADR,
+>    subir el presupuesto con ADR, o reducirlo por producto.
+> 2. **Cobertura del diff** (~3.4 %) está debajo del umbral de UI (70/60). Decidir si se
+>    acepta con deuda declarada o se rechaza para agregar tests de `TerminalPane`/IPC.
+>
+> Propuesta de decisión: **Revisar AC-5 + cobertura** antes de mergear; el resto (AC-1..AC-4
+> y D1..D3) queda verificado y conforme.
+
 

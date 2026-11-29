@@ -100,10 +100,25 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   fit addon, scrollback de 2.000 líneas, espejo accesible, panel enfocable/redimensionable y
   layout de barra de pestaña/panel/estado; tests Rust (unit + contract), test TS de scrollback
   y journey AC-4 con adaptador IPC falso; medición de PSS en release.
-- **Falta:** re-verificación independiente (ronda 2) y journey del binario nativo (Tauri
-  WebDriver), que queda como deuda de infraestructura.
-- **Próximo paso:** entregar a verificación; no cerrar desde el worker.
+- **Falta:** decisión del humano sobre AC-5 (presupuesto) y cobertura del diff. Journey del
+  binario nativo (Tauri WebDriver), que queda como deuda de infraestructura.
+- **Próximo paso:** decidir AC-5 + cobertura según `docs/review-packet.md` § «Ronda 2»;
+  no cerrar desde el worker.
 - **Ronda 1:** rechazada por D1/D2/D3; corregidos y con mutaciones muertas. Vuelve a `qa`.
+- **Ronda 2 (2026-11-29, tip `564936c`, verificador independiente):**
+  - Gates: `./scripts/check` OK · `./scripts/check --full` OK · CI PR #1 `check`/`journeys`
+    pass.
+  - Mutaciones D1/D2/D3: **las tres en rojo** (D3 con bundle). Ronda 1 cerrada.
+  - AC-1..AC-4: **conformes**. AC-4 operado a mano en release con PTY real (display X
+    aislado): `echo hola`→`hola`, foco, resize por teclado/flechas, viewport 320 px,
+    unicode, ANSI, 10 MB, `exit`→Terminado, `exec kill -9 $$`→Error.
+  - **AC-5: no cumple** — release idle, una terminal: 182.3 MB (mediana de 3; control
+    182.7) > 180. Con `WEBKIT_DISABLE_COMPOSITING_MODE=1`: 160.2 MB. Causa: WebKitGTK
+    2.52.6 y compositing por defecto; el excedente es del `WebKitWebProcess`.
+  - **Cobertura del diff: ~3.4 %** (real 10.55 % líneas con `--coverage.include='src/**'`);
+    el 95 % del paquete es solo `scrollback.ts` + `memory.ts`. Debajo del umbral de UI.
+  - Decisión propuesta: **revisar AC-5 + cobertura** antes de mergear. Detalle completo en
+    `docs/review-packet.md` § «Ronda 2».
 - **Archivos tocados:** `src-tauri/src/{modules/terminal/**,apps/**,lib.rs}`,
   `src-tauri/tests/pty_contract.rs`, `src-tauri/Cargo.toml`, `src/shared/ipc/terminal.ts`,
   `src/features/terminal/**`, `src/app/App.tsx`, `src/main.tsx`, `src/i18n/locales/*.json`,

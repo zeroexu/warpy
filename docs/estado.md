@@ -21,16 +21,21 @@
 ## En curso
 
 - **CARD-0001** (panel de terminal con PTY real) implementada en
-  `slice/CARD-0001-pty-pane` y en `qa`. La ronda 1 de verificación independiente la rechazó
-  por D1/D2/D3 (tests que no pineaban el producto); ya corregidos y con las mutaciones
-  muriendo. Falta la re-verificación (ronda 2).
+  `slice/CARD-0001-pty-pane`. Ronda 1 rechazó por D1/D2/D3; corregidos. **Ronda 2 ejecutada**
+  (2026-11-29, tip `564936c`): gates y CI verdes, D1/D2/D3 mueren, AC-1..AC-4 operados y
+  conformes. **Queda abierto:** AC-5 no cumple (~182 MB > 180) y la cobertura del diff es
+  ~3.4 %. Ver `docs/review-packet.md` § «Ronda 2» → «Pendiente del humano».
 
 ## Próximo paso
 
-- Re-verificación independiente de CARD-0001 contra los criterios (checkout limpio, `--full`,
-  operar la app y re-ejecutar las tres mutaciones), no contra el razonamiento del autor.
-  Esqueleto y comandos listos en `docs/review-packet.md` § «Ronda 2».
-- Si pasa: merge a `develop` y `done`. Después, intake de CARD-0002 (pestañas múltiples).
+- **Decisión del humano** sobre los dos puntos abiertos de CARD-0001:
+  1. AC-5: ~182 MB por defecto vs 162.5 declarados; el excedente es del webview
+     (`WebKitWebProcess`) y cae a ~160 MB con `WEBKIT_DISABLE_COMPOSITING_MODE=1`. WebKitGTK
+     subió 2.50.3 → 2.52.6 el 2026-10-18. Elegir: compositing off + ADR, subir presupuesto con
+     ADR, o reducirlo por producto.
+  2. Cobertura del diff (~3.4 %, umbral UI 70/60): aceptar con deuda o rechazar para agregar
+     tests de `TerminalPane`/IPC.
+- Si se resuelve: merge a `develop` y `done`. Después, intake de CARD-0002 (pestañas múltiples).
 - Deuda declarada: journey del binario nativo (Tauri WebDriver) queda para una slice de
   infraestructura de test.
 
@@ -55,11 +60,15 @@ explícitamente y se registra como deuda con dueño.
   árbol app + WebKit. Entra en el presupuesto de 180 MB.
 - 2026-11-27, CARD-0001 en release (`npx tauri build --no-bundle`), idle 30 s con una
   terminal: **162.5 MB PSS** (≤ 180). En dev la misma escena da 198.8 MB por Vite/HMR.
+- 2026-11-29, CARD-0001 re-verificada en release (WebKitGTK **2.52.6**), idle 30 s, una
+  terminal: **182.3 MB** por defecto (no cumple), **160.2 MB** con
+  `WEBKIT_DISABLE_COMPOSITING_MODE=1`. El delta es del `WebKitWebProcess`.
 - Detalle y desglose: `docs/memory.md`.
 
 ## Entorno
 
-- Linux (WebKitGTK 4.1, libsoup 3).
+- Linux (WebKitGTK 4.1 **2.52.6**, libsoup 3). El upgrade desde 2.50.3 (2026-10-18) subió el
+  PSS del webview ~20 MB; tenerlo en cuenta al medir AC-5.
 - Rust 1.99 y Node 24 en la máquina de desarrollo.
 - `NODE_ENV=production` está seteado en el entorno: `npm i -D` omite devDependencies.
   Usar siempre `npm install --include=dev`.
