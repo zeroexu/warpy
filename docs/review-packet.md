@@ -137,3 +137,102 @@ mutaron tres comportamientos del producto; los tres tests correspondientes sigui
 - [x] **Rechazar por D1/D2/D3** (volver a `wip` con esta nota): AC-2, AC-3 y AC-4 no tienen
       oráculo que detecte un cambio del producto. AC-1 y AC-5 se sostienen.
 - [ ] Aprobar release / operación irreversible
+
+---
+
+# Ronda 2 — re-verificación
+
+> **Esqueleto.** Completá solo lo marcado con `⟨…⟩`. No borres la ronda 1: es historial.
+> Regla: quien implementó no verifica; esta ronda la corre otro contexto (humano u otro
+> agente) sobre un checkout limpio.
+
+## Retomar rápido
+
+```bash
+git fetch origin
+git switch -C verify-c1-r2 origin/slice/CARD-0001-pty-pane
+git status --porcelain          # debe salir vacío
+npm ci --include=dev
+npx playwright install chromium
+./scripts/check --full          # esperado: check: OK (full)
+```
+
+Si retomás días después: el tip puede haber cambiado; anotá el sha que verificás.
+Tarjeta: `docs/cards/CARD-0001-terminal-pane.md` · Estado: `docs/estado.md`.
+
+## Entrada
+
+- Tip verificado: `⟨sha⟩` · Fecha: ⟨AAAA-MM-DD⟩ · Verificador: ⟨nombre/contexto⟩
+- `git status --porcelain` vacío: ⟨sí/no⟩
+
+## Gates
+
+| Gate | Comando | Resultado |
+| --- | --- | --- |
+| rápido | `./scripts/check` | ⟨OK / falla⟩ |
+| completo | `./scripts/check --full` | ⟨OK / falla⟩ |
+| CI del PR | `gh pr checks 1` | ⟨check / journeys⟩ |
+
+## Mutaciones (las tres deben quedar ROJAS)
+
+```bash
+# D1 — ring del producto
+sed -i 's/OUTPUT_RING_BYTES: usize = 2 \* 1024 \* 1024;/OUTPUT_RING_BYTES: usize = 1024 * 1024;/' \
+  src-tauri/src/modules/terminal/domain/entities.rs
+cargo test --manifest-path src-tauri/Cargo.toml --lib ring_buffer_never_exceeds   # rojo esperado
+git restore src-tauri/src/modules/terminal/domain/entities.rs
+
+# D2 — límite de sesiones
+sed -i 's/MAX_SESSIONS: usize = 12;/MAX_SESSIONS: usize = 13;/' \
+  src-tauri/src/modules/terminal/domain/entities.rs
+cargo test --manifest-path src-tauri/Cargo.toml --lib rejects_session_13          # rojo esperado
+git restore src-tauri/src/modules/terminal/domain/entities.rs
+
+# D3 — salida del fake (si cambió el archivo, ubicá la línea con:
+#   grep -n 'command.slice("echo "' src/shared/ipc/terminal.ts)
+sed -i '175s/.*/      this.emit("mutado\\r\\n");/' src/shared/ipc/terminal.ts
+npx playwright test                                                              # rojo esperado
+git restore src/shared/ipc/terminal.ts
+```
+
+| Mutación | Esperado | Obtenido |
+| --- | --- | --- |
+| D1 | rojo | ⟨…⟩ |
+| D2 | rojo | ⟨…⟩ |
+| D3 | rojo + bundle | ⟨…⟩ |
+
+## Operación manual (AC-4)
+
+- [ ] `echo hola` muestra `hola` como **línea de salida** (no solo el texto tipeado).
+- [ ] Clic en el panel y tipear de nuevo: foco en el terminal.
+- [ ] Tab al separador + ↑/↓ cambia la altura; resize de ventana reacomoda xterm.
+- [ ] `exit` → “Terminado”; `bash -c 'kill -9 $$'` → “Error”.
+- Exploratoria (salida de 10 MB, unicode, ANSI, viewport 320 px, idioma):
+  ⟨qué probé y qué pasó⟩
+- Hallazgos: ⟨ninguno / defecto con repro⟩
+
+## AC-5 (PSS)
+
+- Build: ⟨release (`npx tauri build --no-bundle`) / dev — el presupuesto es release⟩
+- Mediciones (3): ⟨x / y / z MB⟩ → mediana ⟨MB⟩ ≤ 180: ⟨sí/no⟩
+- Desglose: ⟨warpy / WebKitWebProcess / WebKitNetworkProcess / bash⟩
+
+## Cobertura, alcance y arquitectura
+
+- Diff cubierto sobre umbral / global no bajó: ⟨…⟩
+- Cambios fuera de alcance: ⟨ninguno / …⟩
+- Reglas de dependencia y borde IPC: ⟨OK / hallazgo⟩
+
+## Bloqueos de permisos
+
+- ⟨ninguno / …⟩
+
+## Decisión
+
+- [ ] Mergear (carril auto)
+- [ ] Revisar ⟨aspecto concreto⟩ (carril muestreo)
+- [ ] Rechazar por ⟨D…⟩ — volver a `wip` con repro y el journey que lo habría atrapado
+- [ ] Aprobar release / operación irreversible
+
+Firma: ⟨verificador⟩ · ⟨fecha⟩ · tip `⟨sha⟩`
+

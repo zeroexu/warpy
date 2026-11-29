@@ -29,6 +29,7 @@
 
 - Re-verificación independiente de CARD-0001 contra los criterios (checkout limpio, `--full`,
   operar la app y re-ejecutar las tres mutaciones), no contra el razonamiento del autor.
+  Esqueleto y comandos listos en `docs/review-packet.md` § «Ronda 2».
 - Si pasa: merge a `develop` y `done`. Después, intake de CARD-0002 (pestañas múltiples).
 - Deuda declarada: journey del binario nativo (Tauri WebDriver) queda para una slice de
   infraestructura de test.
