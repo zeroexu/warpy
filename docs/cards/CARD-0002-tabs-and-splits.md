@@ -1,6 +1,6 @@
 # CARD-0002: Pestañas y splits
 
-> **Slice:** propuesta · **Aprobada:** no · **Rama:** —
+> **Slice:** todo · **Aprobada:** sí · **Rama:** —
 
 ## Hipótesis
 
@@ -97,10 +97,11 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
 
 ## Estado
 
-- **Hecho:** — (intake; no se implementó ni se creó rama)
-- **Falta:** aprobación de criterios por el humano (`Aprobada: sí`) y luego implementación.
-- **Próximo paso:** aprobar los criterios de esta tarjeta; después `/next` crea
-  `slice/CARD-0002-<slug>` desde `develop`.
+- **Hecho:** — (intake aprobado el 2026-11-29; no se implementó ni se creó rama)
+- **Falta:** implementación. La rama `slice/CARD-0002-<slug>` se crea desde `develop` con
+  `develop` ya actualizado con este intake.
+- **Próximo paso:** abrir `slice/CARD-0002-panes-tabs` desde `develop` e implementar contra
+  estos criterios.
 - **Archivos tocados:** ninguno.
 - **Preguntas abiertas:** el arrastre para reordenar es deuda o criterio; hoy queda fuera de
   alcance y se decide en `wip`.

@@ -23,14 +23,14 @@
 - Nada en vuelo. **CARD-0001** (panel de terminal con PTY real) **cerrada como `done`** y
   mergeada a `develop` (2026-11-29, `7df9fba`). Ronda 2 conforme: gates y CI verdes, D1/D2/D3
   mueren, AC-1..AC-4 operados, AC-5 con compositing off (`ADR-0003`, mediana 159.0 MB).
-- **CARD-0002** (pestañas y splits) en intake: tarjeta
-  `docs/cards/CARD-0002-tabs-and-splits.md`, `Slice: propuesta · Aprobada: no`.
+- **CARD-0002** (pestañas y splits) **aprobada** (2026-11-29): `Slice: todo · Aprobada: sí`,
+  tarjeta `docs/cards/CARD-0002-tabs-and-splits.md`. Sin rama todavía.
 
 ## Próximo paso
 
-- **Aprobar los criterios de CARD-0002** (8 AC: modelo de panes, crear/cambiar/cerrar pestaña,
-  splits, límite de 12, PSS de 6 pestañas ≤ 400 MB y ≤ 30 MB marginal, resize por pane).
-  Es lo único que falta para que `/next` abra `slice/CARD-0002-<slug>` desde `develop`.
+- Abrir `slice/CARD-0002-panes-tabs` desde `develop` (ya con el intake mergeado) e implementar
+  los 8 AC de la tarjeta: modelo de panes, crear/cambiar/cerrar pestaña, splits, límite de 12,
+  PSS de 6 pestañas ≤ 400 MB y ≤ 30 MB marginal, resize por pane.
 - Deudas declaradas, no bloquean:
   - Deuda de **cobertura del diff** de CARD-0001 (~3.4 %), aceptada por el humano el
     2026-11-29; atacar en una slice de testing (tests de `TerminalPane` e IPC).
