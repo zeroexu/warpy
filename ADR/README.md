@@ -38,3 +38,4 @@ Plantilla: `ADR/0000-template.md`.
 | 0001 | Tauri 2 + React para un terminal con editor y RAM acotada | aceptado |
 | 0002 | Local-first, sin telemetría en v1 y presupuesto de memoria verificable | aceptado |
 | 0003 | Desactivar el compositing de la webview en release en Linux | aceptado |
+| 0004 | La sesión pertenece al pane; las pestañas quedan montadas | aceptado |

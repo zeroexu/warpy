@@ -22,6 +22,8 @@ Medición del scaffold (2026-11-27, dev, sin PTY): **≈ 149 MB PSS**; el mismo 
 | 2026-11-27 | release (`npx tauri build --no-bundle`) | CARD-0001: idle, 1 terminal (bash) | **162.5 MB** |
 | 2026-11-29 | release, compositing **ON** (heredado del entorno) | CARD-0001: idle, 1 terminal | 181–199 MB (no cumple) |
 | 2026-11-29 | release, compositing **OFF** fijado por el binario | CARD-0001: idle, 1 terminal | **159.0 MB** |
+| 2026-12-05 | release, compositing **OFF** (`ADR-0003`) | CARD-0002 r3: idle, 1 terminal | **156.4 / 156.2 / 156.2 MB** |
+| 2026-12-05 | release, compositing **OFF** (`ADR-0003`) | CARD-0002 r3: 6 terminales, scrollback lleno (2.100 líneas) | **242.3 / 242.4 / 242.4 MB**; marginal **≈ 17.2 MB/terminal** |
 
 **Modo de compositing (su medición es obligatoria).** Desde `ADR/0003`, el binario de release en
 Linux fija `WEBKIT_DISABLE_COMPOSITING_MODE=1`. Antes de eso el PSS dependía del entorno: con
@@ -35,7 +37,13 @@ del producto. **El presupuesto de `ADR/0002` se evalúa en release.** Desglose r
 (compositing off): `warpy` ~52 · `WebKitWebProcess` ~82 · `WebKitNetworkProcess` 16.7 ·
 `bash` 6.4 MB.
 
-Falta medir los escenarios de 6 pestañas y salida grande, que dependen de CARD-0002+.
+Falta medir el escenario de salida grande, que depende de CARD-0003+.
+
+Medición de CARD-0002 (ronda 3, 2026-12-05): tras reparar D2 cada pestaña tiene **su propia
+sesión** (verificado por los 6 procesos `bash` de los 6 paneles). Con 6 terminales y scrollback
+lleno el árbol da **242.4 MB** PSS (mediana de 3), y el costo marginal por terminal es **≈ 17.2
+MB**, dentro de ≤ 30 MB. La medición de 2026-11-29 (188 MB) se tomó sobre el producto roto —seis
+«pestañas» eran una sola sesión— y no aplica; esta la reemplaza. «Salida grande» sigue pendiente.
 
 ## Escenarios
 

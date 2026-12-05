@@ -10,6 +10,7 @@ import {
   createWorkspace,
   paneIds,
   resizeSplit,
+  rollbackPane,
   setActiveTab,
   setFocusedPane,
   splitPane,
@@ -205,5 +206,38 @@ describe("workspace model", () => {
   it("closeTab rechaza un id desconocido cuando hay más de una", () => {
     const ws = addTab(createWorkspace("Terminal 1"), "Terminal 2");
     expect(() => closeTab(ws, "tab-404")).toThrow(/desconocida/);
+  });
+
+  it("rollback de un pane de split colapsa el split y conserva el otro", () => {
+    const base = createWorkspace("Terminal 1");
+    const split = splitPane(base, activeTab(base).focused, "row");
+    const tab = activeTab(split);
+    const [kept] = paneIds(tab.tree);
+    const failed = tab.focused;
+    const after = activeTab(rollbackPane(split, tab.id, failed));
+    expect(paneIds(after.tree)).toEqual([kept]);
+    expect(after.tree.kind).toBe("leaf");
+    expect(after.focused).toBe(kept);
+  });
+
+  it("rollback del único pane de una pestaña elimina la pestaña", () => {
+    const base = addTab(createWorkspace("Terminal 1"), "Terminal 2");
+    const failedTab = activeTab(base);
+    const failed = failedTab.focused;
+    const after = rollbackPane(base, failedTab.id, failed);
+    expect(after.tabs).toHaveLength(1);
+    expect(after.activeTab).not.toBe(failedTab.id);
+  });
+
+  it("rollback nunca deja el workspace sin pestaña", () => {
+    const base = createWorkspace("Terminal 1");
+    const tab = activeTab(base);
+    expect(rollbackPane(base, tab.id, tab.focused)).toBe(base);
+  });
+
+  it("rollback de un pane inexistente no cambia el workspace", () => {
+    const base = createWorkspace("Terminal 1");
+    const after = rollbackPane(base, activeTab(base).id, "pane-404");
+    expect(after).toEqual(base);
   });
 });

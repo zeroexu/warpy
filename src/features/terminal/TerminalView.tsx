@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
@@ -6,12 +6,12 @@ import "@xterm/xterm/css/xterm.css";
 
 import { MEMORY_BUDGET, clampScrollback } from "../../shared/memory";
 import {
-  createTerminalIpc,
+  getTerminalIpc,
   type SessionId,
-  type TerminalIpc,
   type TerminalState,
 } from "../../shared/ipc/terminal";
 import { ScrollbackBuffer } from "./scrollback";
+import { ensureSession } from "./sessions";
 
 const MIRROR_LINES = 400;
 const PANE_MIN_REM = 8;
@@ -31,21 +31,28 @@ function readTerminalTheme() {
 }
 
 interface TerminalViewProps {
-  /** Cambia el contador para forzar una sesión nueva sobre el mismo pane. */
-  sessionKey: number;
+  /** Identidad del pane: define la sesión, que vive mientras el pane exista. */
+  pane: string;
+  /** La pestaña está activa; solo el pane enfocado de la pestaña activa recibe foco. */
+  active: boolean;
   focused: boolean;
   onFocusPane: () => void;
+  /** El núcleo rechazó la sesión (p. ej. `TooManySessions`): el workspace deshace el pane. */
+  onSpawnError?: (pane: string, error: unknown) => void;
   onStateChange?: (state: TerminalState) => void;
 }
 
 /**
  * Una terminal (xterm + sesión PTY). Un pane = una instancia = una sesión.
- * El `TerminalIpc` se crea por instancia para que la sesión muera con el pane.
+ * La sesión vive en el registro por `pane`, no en el montaje: alternar de pestaña
+ * conserva la salida y un remontaje de `StrictMode` no abre una sesión de más.
  */
 export function TerminalView({
-  sessionKey,
+  pane,
+  active,
   focused,
   onFocusPane,
+  onSpawnError,
   onStateChange,
 }: TerminalViewProps) {
   const { t } = useTranslation();
@@ -54,8 +61,9 @@ export function TerminalView({
   const mirrorRef = useRef(new ScrollbackBuffer(MIRROR_LINES));
   const tRef = useRef(t);
   tRef.current = t;
+  const shouldFocusRef = useRef(active && focused);
+  shouldFocusRef.current = active && focused;
 
-  const ipc = useMemo<TerminalIpc>(() => createTerminalIpc(), []);
   const [state, setState] = useState<TerminalState>("running");
   const [mirror, setMirror] = useState("");
   const [paneRem, setPaneRem] = useState(PANE_START_REM);
@@ -64,6 +72,7 @@ export function TerminalView({
     const host = hostRef.current;
     if (!host) return;
 
+    const ipc = getTerminalIpc();
     const terminal = new Terminal({
       scrollback: clampScrollback(MEMORY_BUDGET.scrollbackLines),
       cursorBlink: true,
@@ -89,11 +98,19 @@ export function TerminalView({
     });
 
     void (async () => {
-      const id = await ipc.spawn({ cols: terminal.cols, rows: terminal.rows });
-      if (disposed) {
-        void ipc.close(id);
+      let id: SessionId;
+      try {
+        id = await ensureSession(pane, () => ({
+          cols: terminal.cols,
+          rows: terminal.rows,
+        }));
+      } catch (error) {
+        if (!disposed) onSpawnError?.(pane, error);
         return;
       }
+      // La sesión sobrevive al desmontaje (vive en el registro). Si el componente
+      // ya no está, no hay a quién escribirle: el pane fue deshecho.
+      if (disposed) return;
       sessionId = id;
 
       unlisten.push(
@@ -115,7 +132,7 @@ export function TerminalView({
       );
 
       terminal.textarea?.setAttribute("aria-label", tRef.current("terminal.input.label"));
-      if (focused) terminal.focus();
+      if (shouldFocusRef.current) terminal.focus();
     })();
 
     const observer = new ResizeObserver(() => fit.fit());
@@ -127,16 +144,14 @@ export function TerminalView({
       dataSubscription.dispose();
       resizeSubscription.dispose();
       for (const stop of unlisten) stop();
-      if (sessionId !== null) void ipc.close(sessionId);
       terminal.dispose();
       terminalRef.current = null;
     };
-    // `focused` no re-crea la sesión: solo el foco se reaplica en el efecto de abajo.
-  }, [ipc, sessionKey]);
+  }, [pane, onSpawnError, onStateChange]);
 
   useEffect(() => {
-    if (focused) terminalRef.current?.focus();
-  }, [focused]);
+    if (active && focused) terminalRef.current?.focus();
+  }, [active, focused]);
 
   const onResizerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowUp") {
@@ -150,7 +165,11 @@ export function TerminalView({
   };
 
   return (
-    <section className="terminal-pane" aria-label={t("terminal.panel.label")} data-focused={focused || undefined}>
+    <section
+      className="terminal-pane"
+      aria-label={t("terminal.panel.label")}
+      data-focused={(active && focused) || undefined}
+    >
       <div className="terminal-toolbar">
         <span className="terminal-state" data-state={state}>
           {t(`terminal.state.${state}`)}

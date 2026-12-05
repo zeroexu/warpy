@@ -20,28 +20,23 @@
 
 ## En curso
 
-- **CARD-0002** (pestañas y splits) **REABIERTA: en `wip`** (2026-12-05), rama
-  `slice/CARD-0002-panes-tabs`. La verificación ronda 2 **rechazó**.
-  - **El gate estaba verde y el producto roto.** `check --full` pasó (28 tests, 7 journeys,
-    `operated=100.0`) y aun así las pestañas **no crean sesión propia**: hay una sola
-    `TerminalView` compartida (`WorkspaceView.tsx:170`; `sessionKey` siempre `0`).
-  - **D2:** AC-2, AC-3 y AC-5 incumplidos. Operado: con 2 pestañas hay 1 solo textbox y `hola`
-    y `dos` aparecen en ambas.
-  - **D3:** el journey de tabs estaba derivado de la implementación (`tabs.spec.ts:23-31`); su
-    `.not.toContain("dos")` es vacua y pasa sobre el producto roto.
-  - **D4:** AC-6 cuenta pestañas como sesiones; el error se setea en la UI, no viene del núcleo.
-  - **D5:** AC-7 hay que **re-medir** después del fix (hoy «6 terminales» = 1 sesión).
-  - Tip rechazado: `38753aa`. Evidencia: `artifacts/verify/CARD-0002-tabs-and-splits-38753aa*.json`.
-  - Detalle completo y runbook: `docs/cards/CARD-0002-tabs-and-splits.md` § «Verificación
-    independiente (ronda 2)» y § «Runbook de reparación». Paquete: `docs/review-packet.md`
-    § «CARD-0002 — Ronda 2».
-  - La higiene de la fábrica ya está en la rama (merge de `develop`, commit `b6b2d3a`), así que
-    `scripts/verify`, `card-check` y `operated` funcionan ahí.
-  - **Confirmado en la sesión del 2026-12-05** (al revisar la actualización de la fábrica):
-    `./scripts/check` y `./scripts/check --full` siguen **verdes** (28 tests, 11 Rust, 7
-    journeys, cobertura 98.85% leída del JSON de Vitest, `operated=100.0` excluyendo CARD-0002
-    por estar en `wip`). El defecto D2 **sigue vivo**: el journey de tabs es todavía el débil.
-    Los 7 self-tests de `scripts/*.test` pasan.
+- **CARD-0002** (pestañas y splits) **reparada en `wip`** (2026-12-05), rama
+  `slice/CARD-0002-panes-tabs`. La verificación ronda 2 la había rechazado (D2–D5); la ronda 3
+  reparó los cuatro defectos. **Falta la ronda 4 de verificación independiente.**
+  - **D2 (una sola sesión compartida): corregido.** La sesión ahora pertenece al pane
+    (`features/terminal/sessions.ts`), todas las pestañas quedan montadas en capas del grid y
+    las inactivas usan `visibility: hidden` (`ADR/0004`). Alternar conserva la salida (AC-3) y
+    cerrar libera solo su sesión (AC-5).
+  - **D3 (journey circular): corregido.** `tests/journeys/tabs.spec.ts` se reescribió desde el
+    criterio; su mutación se confirmó contra el código viejo (`artifacts/mutation/`).
+  - **D4 (límite en la UI): corregido.** El `TooManySessions` lo impone el núcleo (doble IPC y
+    adaptador nativo); la UI deshace el pane rechazado con `rollbackPane`, sin pane fantasma.
+  - **D5 (AC-7): re-medido con sesiones reales.** 1 terminal 156.2 MB; 6 terminales con
+    scrollback lleno 242.4 MB; marginal ≈17.2 MB (≤ 30). Ver `docs/memory.md`.
+  - **Gate:** `./scripts/check --full` verde (48 Vitest, 11 Rust, 7 journeys, cobertura 98.88 %,
+    `operated=100.0`).
+  - **Deuda declarada:** dividir/colapsar un split remonta la vista del pane (la sesión PTY
+    sobrevive; el buffer visual se recrea hasta la salida siguiente). Preexistente, fuera de AC.
 - **CARD-0001** (panel de terminal con PTY real) **`done`**, mergeada a `develop`
   (2026-11-29, `7df9fba`). Ronda 2 conforme: D1/D2/D3 mueren, AC-1..AC-4 operados, AC-5 con
   compositing off (`ADR/0003`, 159.0 MB).
@@ -66,22 +61,18 @@ destapó (`b16d7eb`). Estado en este repo:
 
 ## Próximo paso
 
-**Reparar CARD-0002** siguiendo el runbook de su tarjeta. Orden obligatorio: **primero el
-journey, después el fix** — al revés se escribe el test contra la implementación, que es D3.
+**CARD-0002 está reparada y en `wip`.** Siguiente: ronda 4 de verificación independiente.
 
-1. Reproducir el defecto a mano (`VITE_IPC=fake`, `echo hola`, «New tab», contar textboxes).
-2. Endurecer `tests/journeys/tabs.spec.ts`: exigir 2 inputs, escribir en `.nth(1)`, afirmar
-   que `dos` no aparece en `.nth(0)`, y para AC-5 que la pestaña restante **responde**.
-3. Confirmar que el journey nuevo **falla** con el código actual (esa salida es la evidencia
-   de la mutación).
-4. Aplicar el fix: `key` por pestaña+pane (mínimo imprescindible), `sessionKey` real, y
-   `terminal_close` al cerrar pestaña.
-5. `./scripts/check --full`, re-medir AC-7, y volver a verificar:
-   `./scripts/verify CARD-0002-tabs-and-splits --model <otro modelo>`.
-6. Pasar a `qa` solo con veredicto `0` (mergear) o `2` (revisar). **No mergear en `rechazar`.**
+```sh
+./scripts/verify CARD-0002-tabs-and-splits --model <otro modelo>
+```
 
-Después del merge: intake de **CARD-0003** (bloques de comando / OSC 133).
+Pasar a `qa` solo con veredicto `0` (mergear) o `2` (revisar). **No mergear en `rechazar`.** Si
+sale `0`, mergear a `develop`; después, intake de **CARD-0003** (bloques de comando / OSC 133).
+
 Deudas declaradas, no bloquean:
+  - Dividir/colapsar un split remonta la vista del pane (la sesión PTY sobrevive; el buffer
+    visual de xterm se recrea hasta la salida siguiente). `ADR/0004`, fuera de los AC.
   - Cobertura del diff estructural en UI React (CARD-0001 y CARD-0002); atacar en una slice de
     testing (component tests + journey instrumentation).
   - Journey del binario nativo (Tauri WebDriver) — slice de infraestructura de test.

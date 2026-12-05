@@ -1,17 +1,20 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { MEMORY_BUDGET } from "../../shared/memory";
+import { TooManySessionsError } from "../../shared/ipc/terminal";
 import { TerminalView } from "../terminal/TerminalView";
+import { releaseSession } from "../terminal/sessions";
 import { PaneTree } from "./PaneTree";
 import {
   activeTab,
   addTab,
   canCloseTab,
   closeTab,
+  containsPane,
   createWorkspace,
   paneIds,
   resizeSplit,
+  rollbackPane,
   setActiveTab,
   setFocusedPane,
   splitPane,
@@ -19,37 +22,27 @@ import {
   type Workspace,
 } from "./model";
 
-export type PaneError = "too_many_sessions" | null;
+export type PaneError = { max: number } | null;
 
 export function WorkspaceView() {
   const { t } = useTranslation();
   const [workspace, setWorkspace] = useState<Workspace>(() => createWorkspace(""));
   const [error, setError] = useState<PaneError>(null);
-  // Un contador por pane: si cambia, la `TerminalView` de ese pane abre una sesión nueva.
-  const sessionKeys = useRef(new Map<string, number>());
-
-  const tab = activeTab(workspace);
-  const totalPanes = workspace.tabs.reduce(
-    (sum, current) => sum + paneIds(current.tree).length,
-    0,
-  );
-
-  const canOpenAnother = totalPanes < MEMORY_BUDGET.maxSessions;
 
   const newTab = useCallback(() => {
-    if (!canOpenAnother) {
-      setError("too_many_sessions");
-      return;
-    }
-    const index = workspace.tabs.length + 1;
+    // El límite lo impone el núcleo: la UI intenta abrir y deshace si la rechaza.
     setError(null);
-    setWorkspace((current) => addTab(current, t("app.panel.terminalN", { index })));
-  }, [canOpenAnother, t, workspace.tabs.length]);
+    setWorkspace((current) =>
+      addTab(current, t("app.panel.terminalN", { index: current.tabs.length + 1 })),
+    );
+  }, [t]);
 
   const closeCurrentTab = useCallback(() => {
     if (!canCloseTab(workspace)) return;
+    const panes = paneIds(activeTab(workspace).tree);
     setError(null);
     setWorkspace((current) => closeTab(current, current.activeTab));
+    for (const pane of panes) void releaseSession(pane);
   }, [workspace]);
 
   const selectTab = useCallback((tabId: string) => {
@@ -64,38 +57,30 @@ export function WorkspaceView() {
     });
   }, []);
 
-  const split = useCallback(
-    (orientation: "row" | "column") => {
-      if (!canOpenAnother) {
-        setError("too_many_sessions");
-        return;
-      }
-      setError(null);
-      setWorkspace((current) => {
-        const target = activeTab(current);
-        const pane = splitPane(current, target.focused, orientation);
-        const newPane = activeTab(pane).focused;
-        if (!sessionKeys.current.has(newPane)) sessionKeys.current.set(newPane, 0);
-        return pane;
-      });
-    },
-    [canOpenAnother],
-  );
+  /**
+   * Un pane que no pudo abrir sesión se deshace (el núcleo lo rechazó): no queda un
+   * pane fantasma. El error se muestra solo si el núcleo dijo `TooManySessions`.
+   */
+  const handleSpawnError = useCallback((pane: string, spawnError: unknown) => {
+    void releaseSession(pane);
+    if (spawnError instanceof TooManySessionsError) {
+      setError({ max: spawnError.max });
+    }
+    setWorkspace((current) => {
+      const owner = current.tabs.find((candidate) => containsPane(candidate.tree, pane));
+      if (!owner) return current;
+      return rollbackPane(current, owner.id, pane);
+    });
+  }, []);
+
+  const split = useCallback((orientation: "row" | "column") => {
+    setError(null);
+    setWorkspace((current) => splitPane(current, activeTab(current).focused, orientation));
+  }, []);
 
   const resize = useCallback((path: SplitPath, delta: number) => {
     setWorkspace((current) => resizeSplit(current, path, delta));
   }, []);
-
-  const renderLeaf = useCallback(
-    (pane: string) => (
-      <TerminalView
-        sessionKey={sessionKeys.current.get(pane) ?? 0}
-        focused={tab.focused === pane}
-        onFocusPane={() => focusPane(pane)}
-      />
-    ),
-    [focusPane, tab.focused],
-  );
 
   const tabs = useMemo(
     () =>
@@ -159,21 +144,43 @@ export function WorkspaceView() {
         </button>
       </header>
 
-      {error === "too_many_sessions" && (
+      {error !== null && (
         <p className="workspace-error" role="alert">
-          {t("terminal.errors.tooManySessions", { max: MEMORY_BUDGET.maxSessions })}
+          {t("terminal.errors.tooManySessions", { max: error.max })}
         </p>
       )}
 
-      <div className="workspace-body" role="tabpanel">
-        <PaneTree
-          node={tab.tree}
-          focused={tab.focused}
-          path={[]}
-          onFocusPane={focusPane}
-          onResize={resize}
-          renderLeaf={renderLeaf}
-        />
+      <div className="workspace-body">
+        {workspace.tabs.map((current) => {
+          const isActive = current.id === workspace.activeTab;
+          return (
+            <div
+              key={current.id}
+              className="workspace-pane-layer"
+              data-active={isActive || undefined}
+              role={isActive ? "tabpanel" : undefined}
+              aria-hidden={isActive ? undefined : true}
+            >
+              <PaneTree
+                node={current.tree}
+                focused={current.focused}
+                path={[]}
+                onFocusPane={focusPane}
+                onResize={resize}
+                renderLeaf={(pane) => (
+                  <TerminalView
+                    key={pane}
+                    pane={pane}
+                    active={isActive}
+                    focused={current.focused === pane}
+                    onFocusPane={() => focusPane(pane)}
+                    onSpawnError={handleSpawnError}
+                  />
+                )}
+              />
+            </div>
+          );
+        })}
       </div>
     </div>
   );

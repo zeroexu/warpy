@@ -46,14 +46,14 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
 - [x] AC-1 (nivel: unit · oráculo: invariante) El modelo de panes/pestañas rechaza cerrar la
       última pestaña (la app siempre tiene al menos una), y asignar foco mantiene exactamente
       un pane activo.
-- [ ] AC-2 (nivel: journey · oráculo: estado) En la UI, con una terminal abierta, «nueva
+- [x] AC-2 (nivel: journey · oráculo: estado) En la UI, con una terminal abierta, «nueva
       pestaña» abre una segunda sesión: escribir `echo dos` en la nueva muestra `dos` en la
       nueva y **no** en la primera.
-- [ ] AC-3 (nivel: journey · oráculo: estado) Cambiar de pestaña conserva la salida de cada
+- [x] AC-3 (nivel: journey · oráculo: estado) Cambiar de pestaña conserva la salida de cada
       sesión: `hola` sigue en la pestaña 1 y `dos` en la pestaña 2 tras alternar.
 - [x] AC-4 (nivel: journey · oráculo: estado) Dividir el pane muestra dos terminales
       independientes lado a lado; escribir en una no aparece en la otra.
-- [ ] AC-5 (nivel: journey · oráculo: estado) Cerrar una pestaña cierra **solo** su sesión: la
+- [x] AC-5 (nivel: journey · oráculo: estado) Cerrar una pestaña cierra **solo** su sesión: la
       otra sigue escribiendo y leyendo después del cierre.
 - [x] AC-6 (nivel: contract · oráculo: invariante) Con 12 sesiones abiertas, la UI no permite
       la 13.ª y muestra el error del núcleo; al cerrar una, la 13.ª vuelve a ser posible.
@@ -66,14 +66,19 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
 
 ## Journeys
 
-- AC-2 → `tests/journeys/tabs.spec.ts` — crear pestaña, escribir en cada una, afirmar salida
-  independiente.
-- AC-3 → `tests/journeys/tabs.spec.ts` — alternar pestañas y afirmar que cada salida persiste.
+- AC-2 → `tests/journeys/tabs.spec.ts` — crear pestaña: dos panes montados, escribir en la
+  nueva, afirmar que `dos` no aparece en la primera.
+- AC-3 → `tests/journeys/tabs.spec.ts` — alternar pestañas y afirmar que cada salida persiste
+  y no se contamina la otra.
 - AC-4 → `tests/journeys/splits.spec.ts` — dividir y afirmar dos terminales independientes.
-- AC-5 → `tests/journeys/tabs.spec.ts` — cerrar una y afirmar que la otra sigue operativa.
+- AC-5 → `tests/journeys/tabs.spec.ts` — cerrar una y afirmar que la otra **sigue respondiendo**
+  (no solo que el panel se ve) y no heredó su salida.
+- AC-6 → `tests/journeys/tabs.spec.ts` (contract sobre el límite del núcleo): 12 panes, el 13.º
+  se rechaza con `terminal.errors.tooManySessions` y no queda un panel fantasma.
 - AC-8 → `tests/journeys/splits.spec.ts` — resize de ventana y de separador; el pane afectado
   cambia, el resto mantiene proporción.
-- AC-1 y AC-6 viven en unit/contract; AC-7 es manual con `docs/memory.md`.
+- AC-1 y AC-6 (unit/contract del límite) viven además en Vitest; AC-7 es manual con
+  `docs/memory.md`.
 
 > Los journeys siguen usando el adaptador IPC falso (`VITE_IPC=fake`), como CARD-0001. El PTY
 > real se cubre con el contract test de spawn. La deuda del journey del binario nativo
@@ -220,24 +225,49 @@ puede darse por buena hasta que el defecto esté corregido. **Hay que re-medir.*
   aparece en el otro), y el separador mueve la proporción real (`aria-valuenow` 50→55) con
   límites 20/80. OK, salvo el colapso al abrir pestaña (D2).
 
+## Reparación (ronda 3, 2026-12-05)
+
+Orden seguido al pie del runbook: **primero el journey, después el fix**, con mutación
+confirmada.
+
+1. **Repro operado** (`VITE_IPC=fake`, Playwright): con 2 pestañas, `textbox count: 1`, `panels:
+   1`, y `dos` aparecía en la pestaña 1. Confirmado D2.
+2. **Journey endurecido** (`tests/journeys/tabs.spec.ts`): exige `panels == 2` con 2 pestañas,
+   escribe en la pestaña activa, afirma que `hola`/`dos` **no** se cruzan al alternar, y AC-5
+   exige que la sesión restante **siga respondiendo** a `echo sigue` sin heredar `dos`.
+3. **Mutación confirmada:** contra el código viejo los 3 journeys fallan
+   (`Expected 2, Received 1` en `.terminal-pane`). Log: `artifacts/mutation/tabs-before-fix.log`.
+4. **Fix** (`ADR/0004`): la sesión pertenece al pane (`features/terminal/sessions.ts`); todas
+   las pestañas quedan montadas en una capa del grid y las inactivas usan `visibility: hidden`;
+   el límite lo impone el núcleo (`TooManySessions`) y el workspace deshace el pane rechazado
+   (`rollbackPane`).
+5. **`./scripts/check --full` verde:** 48 tests Vitest (incluye `rollbackPane`, el doble IPC y
+   el adaptador nativo), 11 Rust, 7 journeys, cobertura global **98.88 %** (modelo 100 %
+   líneas), `operated=100.0`.
+6. **AC-7 re-medido** en release con sesiones reales (`DISPLAY=:99`/Xephyr, compositing off por
+   `ADR-0003`), 3 corridas con 30 s idle: 1 terminal **156.4 / 156.2 / 156.2 MB**; 6 terminales
+   con scrollback lleno (2.100 líneas) **242.3 / 242.4 / 242.4 MB**; **costo marginal ≈ 17.2
+   MB** (≤ 30). Escenarios verificados con **6 procesos `bash`** (6 sesiones reales, no una).
+   Cumple ≤ 400 MB y ≤ 30 MB marginal.
+
+**Deuda declarada (no bloquea):** dividir/colapsar un split remonta la vista del pane afectado;
+la sesión PTY sobrevive pero el buffer visual de xterm se recrea hasta la salida siguiente
+(detalle en `ADR/0004`). Preexistente y fuera de los AC de esta tarjeta.
+
 ## Estado
 
-- **Hecho:** modelo puro de pestañas/panes/splits (`features/workspace/model.ts`) con
-  validación de invariantes; `WorkspaceView` (barra de pestañas, crear/cerrar/cambiar, split
-  horizontal/vertical, error de límite de sesiones); `PaneTree` con separadores arrastrables y
-  por teclado, con ruta por split; `TerminalView` reutilizable por pane; i18n en ambas locales;
-  journeys de pestañas y splits.
-- **Falta:** corregir D2 (una sesión por pestaña), reescribir el journey de AC-2/AC-3/AC-5
-  desde el criterio (D3), verificar AC-6 contra el error del núcleo (D4) y **re-medir AC-7**
-  (D5). Después, ronda 3 de verificación.
-- **Próximo paso:** ver el runbook de reparación al final de este documento. No volver a `qa`
-  hasta que el journey nuevo falle con el código actual (mutación) y pase con el fix.
-- **Archivos tocados:** `src/features/workspace/{model.ts,model.test.ts,PaneTree.tsx,WorkspaceView.tsx,workspace.css}`,
-  `src/features/terminal/{TerminalView.tsx,TerminalPane.tsx}`, `src/app/App.tsx`,
-  `src/main.tsx`, `src/i18n/locales/{en,es}.json`, `tests/journeys/{tabs,splits}.spec.ts`,
-  `tests/selectors/workspace.ts`.
-- **Preguntas abiertas:** el arrastre para reordenar pestañas es deuda o criterio; hoy queda
-  fuera de alcance.
+- **Hecho (ronda 3):** D2 corregido (una sesión por pane, alternar conserva salida, cerrar
+  libera solo su sesión); D3 corregido (journey derivado del criterio y mutación confirmada);
+  D4 corregido (límite del núcleo + `rollbackPane`, sin pane fantasma); D5 re-medido con
+  sesiones reales. Decisión estructural en `ADR/0004`.
+- **Falta:** ronda 4 de verificación independiente (`scripts/verify`). Pasar a `qa` solo con
+  veredicto `0` (mergear) o `2` (revisar).
+- **Archivos tocados (ronda 3):** `src/features/terminal/{TerminalView.tsx,sessions.ts}`,
+  `src/features/workspace/{WorkspaceView.tsx,workspace.css,model.ts,model.test.ts}`,
+  `src/shared/ipc/{terminal.ts,terminal.test.ts,terminal.native.test.ts}`,
+  `tests/journeys/tabs.spec.ts`, `ADR/0004-session-owned-by-pane.md`,
+  `docs/{memory.md,estado.md,review-packet.md}`.
+- **Preguntas abiertas:** el arrastre para reordenar pestañas sigue fuera de alcance.
 
 ## Runbook de reparación (para el agente de warpy)
 

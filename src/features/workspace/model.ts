@@ -194,6 +194,21 @@ function removeLeaf(node: PaneNode, pane: PaneId): PaneNode | null {
   return { ...node, first, second };
 }
 
+/**
+ * Deshace un pane que no pudo abrir sesión (por ejemplo, el núcleo rechazó por
+ * `TooManySessions`). Un pane recién creado por un split colapsa el split; el pane
+ * único de una pestaña nueva elimina la pestaña. Nunca deja la app sin pestaña.
+ */
+export function rollbackPane(workspace: Workspace, tabId: TabId, pane: PaneId): Workspace {
+  const tab = workspace.tabs.find((candidate) => candidate.id === tabId);
+  if (!tab || !containsPane(tab.tree, pane)) return workspace;
+  if (paneIds(tab.tree).length > 1) {
+    return closePane({ ...workspace, activeTab: tabId }, pane);
+  }
+  if (!canCloseTab(workspace)) return workspace;
+  return closeTab(workspace, tabId);
+}
+
 /** Ruta del split dentro del árbol: cada paso entra al hijo `first` o `second`. */
 export type SplitPath = ReadonlyArray<"first" | "second">;
 

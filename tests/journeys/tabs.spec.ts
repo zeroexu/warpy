@@ -15,6 +15,8 @@ test("AC-2/AC-3: nueva pestaña abre su propia sesión y cada salida persiste", 
   const ui = workspace(page, t);
 
   await expect(ui.tabs).toHaveCount(1);
+  await expect(ui.panels).toHaveCount(1);
+
   await typeIn(ui.inputs.first(), "echo hola");
   await expect
     .poll(async () => (await ui.outputs.first().textContent()) ?? "")
@@ -23,26 +25,36 @@ test("AC-2/AC-3: nueva pestaña abre su propia sesión y cada salida persiste", 
   await ui.newTab.click();
   await expect(ui.tabs).toHaveCount(2);
 
-  // La pestaña nueva arranca vacía: la salida de la primera no se filtra.
+  // La segunda pestaña monta su propia terminal: hay dos panes y dos sesiones.
+  await expect(ui.panels).toHaveCount(2);
+
+  // La pestaña activa (la nueva) arranca sin la salida de la primera.
   await expect
     .poll(async () => (await ui.outputs.first().textContent()) ?? "")
-    .not.toContain("\ndos\n");
+    .not.toContain("\nhola\n");
 
   await typeIn(ui.inputs.first(), "echo dos");
   await expect
     .poll(async () => (await ui.outputs.first().textContent()) ?? "")
     .toContain("\ndos\n");
 
-  // Alternar: la pestaña 1 conserva "hola" y la 2 conserva "dos".
+  // AC-3: al volver a la pestaña 1, `hola` sigue y `dos` no se filtró.
   await ui.tabs.nth(0).click();
   await expect
     .poll(async () => (await ui.outputs.first().textContent()) ?? "")
     .toContain("\nhola\n");
+  await expect
+    .poll(async () => (await ui.outputs.first().textContent()) ?? "")
+    .not.toContain("\ndos\n");
 
+  // Y la pestaña 2 conserva `dos` sin `hola`.
   await ui.tabs.nth(1).click();
   await expect
     .poll(async () => (await ui.outputs.first().textContent()) ?? "")
     .toContain("\ndos\n");
+  await expect
+    .poll(async () => (await ui.outputs.first().textContent()) ?? "")
+    .not.toContain("\nhola\n");
 });
 
 test("AC-5: cerrar una pestaña cierra solo su sesión", async ({ page, t }) => {
@@ -51,6 +63,7 @@ test("AC-5: cerrar una pestaña cierra solo su sesión", async ({ page, t }) => 
 
   await ui.newTab.click();
   await expect(ui.tabs).toHaveCount(2);
+  await expect(ui.panels).toHaveCount(2);
 
   await typeIn(ui.inputs.first(), "echo dos");
   await expect
@@ -61,14 +74,17 @@ test("AC-5: cerrar una pestaña cierra solo su sesión", async ({ page, t }) => 
   await expect(ui.tabs).toHaveCount(1);
   await expect(ui.panels).toHaveCount(1);
 
-  // La sesión que queda sigue operativa.
+  // La sesión que queda sigue operativa y no heredó la salida de la cerrada.
   await typeIn(ui.inputs.first(), "echo sigue");
   await expect
     .poll(async () => (await ui.outputs.first().textContent()) ?? "")
     .toContain("\nsigue\n");
+  await expect
+    .poll(async () => (await ui.outputs.first().textContent()) ?? "")
+    .not.toContain("\ndos\n");
 });
 
-test("AC-6: la pestaña 13 se rechaza y al cerrar una vuelve a ser posible", async ({
+test("AC-6: la pestaña 13 se rechaza por el núcleo y al cerrar una vuelve a ser posible", async ({
   page,
   t,
 }) => {
@@ -79,6 +95,7 @@ test("AC-6: la pestaña 13 se rechaza y al cerrar una vuelve a ser posible", asy
     await ui.newTab.click();
   }
   await expect(ui.tabs).toHaveCount(12);
+  await expect(ui.panels).toHaveCount(12);
 
   await ui.newTab.click();
   await expect(ui.error).toBeVisible();

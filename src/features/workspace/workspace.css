@@ -7,10 +7,27 @@
 }
 
 .workspace-body {
-  display: flex;
+  display: grid;
   flex: 1;
   min-height: 0;
   overflow: hidden;
+}
+
+/*
+ * Todas las pestañas viven montadas en la misma celda del grid: alternar solo cambia
+ * la capa visible. La sesión de cada pane sobrevive al cambio (AC-3). Las inactivas
+ * usan `visibility` y no `display`, para conservar la geometría que mide xterm y
+ * mantenerlas fuera del árbol de accesibilidad y de `getByRole`.
+ */
+.workspace-pane-layer {
+  grid-area: 1 / 1;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace-pane-layer:not([data-active]) {
+  visibility: hidden;
 }
 
 .workspace-error {
