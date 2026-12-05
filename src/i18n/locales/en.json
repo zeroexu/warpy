@@ -11,7 +11,8 @@
     "tagline": "Local-first terminal for agent CLIs",
     "panel": {
       "explorer": "Explorer",
-      "terminal": "Terminal 1"
+      "terminal": "Terminal 1",
+      "terminalN": "Terminal {{index}}"
     },
     "welcome": {
       "title": "Your terminal, without telemetry",
@@ -23,6 +24,11 @@
     "status": {
       "ready": "Ready",
       "memoryBudget": "Memory budget: ≤ 180 MB idle"
+    },
+    "tabs": {
+      "label": "Terminal tabs",
+      "new": "New tab",
+      "close": "Close tab"
     }
   },
   "terminal": {
@@ -43,6 +49,14 @@
       "waiting_input": "Waiting for input",
       "done": "Exited",
       "error": "Error"
+    },
+    "split": {
+      "label": "Split resize handle",
+      "horizontal": "Split right",
+      "vertical": "Split down"
+    },
+    "errors": {
+      "tooManySessions": "Maximum of {{max}} sessions reached"
     }
   },
   "menu": {

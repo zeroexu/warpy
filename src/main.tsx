@@ -8,6 +8,7 @@ import "./design/themes/dark.css";
 import "./i18n";
 import "./app/app.css";
 import "./features/terminal/terminal.css";
+import "./features/workspace/workspace.css";
 
 import { App } from "./app/App";
 

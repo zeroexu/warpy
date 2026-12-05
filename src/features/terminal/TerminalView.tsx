@@ -13,11 +13,11 @@ import {
 } from "../../shared/ipc/terminal";
 import { ScrollbackBuffer } from "./scrollback";
 
+const MIRROR_LINES = 400;
 const PANE_MIN_REM = 8;
 const PANE_MAX_REM = 48;
 const PANE_START_REM = 24;
 const PANE_STEP_REM = 4;
-const MIRROR_LINES = 400;
 
 function readTerminalTheme() {
   const styles = getComputedStyle(document.documentElement);
@@ -30,19 +30,35 @@ function readTerminalTheme() {
   };
 }
 
-export function TerminalPane() {
+interface TerminalViewProps {
+  /** Cambia el contador para forzar una sesión nueva sobre el mismo pane. */
+  sessionKey: number;
+  focused: boolean;
+  onFocusPane: () => void;
+  onStateChange?: (state: TerminalState) => void;
+}
+
+/**
+ * Una terminal (xterm + sesión PTY). Un pane = una instancia = una sesión.
+ * El `TerminalIpc` se crea por instancia para que la sesión muera con el pane.
+ */
+export function TerminalView({
+  sessionKey,
+  focused,
+  onFocusPane,
+  onStateChange,
+}: TerminalViewProps) {
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
-  const sessionRef = useRef<SessionId | null>(null);
   const mirrorRef = useRef(new ScrollbackBuffer(MIRROR_LINES));
   const tRef = useRef(t);
   tRef.current = t;
 
   const ipc = useMemo<TerminalIpc>(() => createTerminalIpc(), []);
   const [state, setState] = useState<TerminalState>("running");
-  const [paneRem, setPaneRem] = useState(PANE_START_REM);
   const [mirror, setMirror] = useState("");
+  const [paneRem, setPaneRem] = useState(PANE_START_REM);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -62,15 +78,14 @@ export function TerminalPane() {
     terminalRef.current = terminal;
 
     let disposed = false;
+    let sessionId: SessionId | null = null;
     const unlisten: Array<() => void> = [];
 
     const dataSubscription = terminal.onData((data) => {
-      const id = sessionRef.current;
-      if (id !== null) void ipc.write(id, data);
+      if (sessionId !== null) void ipc.write(sessionId, data);
     });
     const resizeSubscription = terminal.onResize(({ cols, rows }) => {
-      const id = sessionRef.current;
-      if (id !== null) void ipc.resize(id, cols, rows);
+      if (sessionId !== null) void ipc.resize(sessionId, cols, rows);
     });
 
     void (async () => {
@@ -79,7 +94,7 @@ export function TerminalPane() {
         void ipc.close(id);
         return;
       }
-      sessionRef.current = id;
+      sessionId = id;
 
       unlisten.push(
         await ipc.onOutput(id, (chunk) => {
@@ -93,12 +108,14 @@ export function TerminalPane() {
       );
       unlisten.push(
         await ipc.onState(id, (event) => {
-          if (!disposed) setState(event.state);
+          if (disposed) return;
+          setState(event.state);
+          onStateChange?.(event.state);
         }),
       );
 
       terminal.textarea?.setAttribute("aria-label", tRef.current("terminal.input.label"));
-      terminal.focus();
+      if (focused) terminal.focus();
     })();
 
     const observer = new ResizeObserver(() => fit.fit());
@@ -110,13 +127,16 @@ export function TerminalPane() {
       dataSubscription.dispose();
       resizeSubscription.dispose();
       for (const stop of unlisten) stop();
-      const id = sessionRef.current;
-      sessionRef.current = null;
-      if (id !== null) void ipc.close(id);
+      if (sessionId !== null) void ipc.close(sessionId);
       terminal.dispose();
       terminalRef.current = null;
     };
-  }, [ipc]);
+    // `focused` no re-crea la sesión: solo el foco se reaplica en el efecto de abajo.
+  }, [ipc, sessionKey]);
+
+  useEffect(() => {
+    if (focused) terminalRef.current?.focus();
+  }, [focused]);
 
   const onResizerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowUp") {
@@ -130,7 +150,7 @@ export function TerminalPane() {
   };
 
   return (
-    <section className="terminal-pane" aria-label={t("terminal.panel.label")}>
+    <section className="terminal-pane" aria-label={t("terminal.panel.label")} data-focused={focused || undefined}>
       <div className="terminal-toolbar">
         <span className="terminal-state" data-state={state}>
           {t(`terminal.state.${state}`)}
@@ -141,7 +161,8 @@ export function TerminalPane() {
         className="terminal-viewport"
         ref={hostRef}
         style={{ height: `${paneRem}rem` }}
-        onClick={() => terminalRef.current?.focus()}
+        onClick={onFocusPane}
+        onFocusCapture={onFocusPane}
       />
 
       <div
