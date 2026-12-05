@@ -138,6 +138,14 @@ en la superficie de AC-8:
   exactos (50 → 60 tras dos pasos, tope 80 tras ocho) y **mutación confirmada**: con el
   contador local el journey muere (`Expected "20", Received "0"`).
 
+## Hallazgo de proceso (CI)
+
+En el PR #3, el job `journeys` sale **skipping** salvo que el PR tenga la etiqueta `journeys`
+o se lance por `workflow_dispatch`/push. Yo forcé una corrida por `workflow_dispatch` y
+`check` + `journeys` pasaron. Es una debilidad del gate, no de la slice: un PR puede mergearse
+con `check` verde y journeys sin correr. Recomendación (fuera de esta slice): que `journeys`
+corra por defecto en todo PR, o que la protección de rama exija ese check.
+
 ## Cobertura
 
 - Modelo (`model.ts`), donde vive la lógica de AC-1/AC-6: **100 % líneas / 91 % ramas**.
