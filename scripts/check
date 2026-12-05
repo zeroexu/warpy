@@ -56,14 +56,75 @@ run() {
   fi
 }
 
+# QUALITY.md §3.4: la cobertura es evidencia, o no existe. Si el comando corre pero no
+# imprime un bloque parseable, la verificación falla: fingir que midió es peor que no tener
+# cobertura. Se aceptan `lines=<pct>` y el JSON de Jest/Vitest.
+run_coverage() {
+  cmd=$COVERAGE_CMD
+
+  if [ -z "$cmd" ]; then
+    printf '== %-12s == (sin configurar)\n' "cobertura"
+    return 0
+  fi
+
+  case "$cmd" in
+    "<"*)
+      printf '== %-12s == (pendiente: reemplazar placeholder)\n' "cobertura"
+      status=1
+      return 0
+      ;;
+  esac
+
+  printf '\n== cobertura ==\n'
+  out_file=$(mktemp)
+  # Sin pipe: en `cmd | tee` el `if` miraría el exit de tee, no del comando, y una
+  # cobertura roja se leería como verde.
+  sh -c "$cmd" >"$out_file" 2>&1
+  cov_rc=$?
+  cat "$out_file"
+  if [ "$cov_rc" -ne 0 ]; then
+    printf 'FALLÓ: cobertura (el comando salió distinto de 0)\n'
+    status=1
+    rm -f "$out_file"
+    return 0
+  fi
+
+  if ! coverage_parseable "$out_file"; then
+    printf 'FALLÓ: cobertura (no imprimió un bloque parseable; QUALITY.md §3.4)\n'
+    printf '        se esperaba `lines=<pct>` o el JSON de Jest/Vitest.\n'
+    status=1
+  fi
+
+  rm -f "$out_file"
+}
+
+coverage_parseable() {
+  grep -Eq '^[[:space:]]*lines[[:space:]]*=' "$1" && return 0
+  if grep -q '"total"' "$1" && grep -Eq '"lines"[[:space:]]*:[[:space:]]*\{' "$1" &&
+     grep -Eq '"pct"[[:space:]]*:[[:space:]]*[0-9]+(\.[0-9]+)?' "$1"; then
+    return 0
+  fi
+  return 1
+}
+
 run "tests"      "$TEST_CMD"
 run "typecheck"  "$TYPECHECK_CMD"
 run "lint"       "$LINT_CMD"
 run "build"      "$BUILD_CMD"
 run "arquitectura" "$ARCH_CMD"
-run "cobertura"  "$COVERAGE_CMD"
+run_coverage
+
+# SLICING.md §3: si el proyecto tiene tarjetas, su coherencia también es gate.
+if [ -x "$(dirname "$0")/card-check" ]; then
+  run "tarjetas" "$(dirname "$0")/card-check"
+fi
 
 if [ "$FULL" -eq 1 ]; then
+  # QUALITY.md §3.3: la superficie operada la produce este comando, no una persona.
+  if [ -x "$(dirname "$0")/operated" ]; then
+    run "operada" "$(dirname "$0")/operated"
+  fi
+
   if [ -z "$JOURNEY_CMD" ]; then
     printf '\n== journeys   == (sin superficie operable: JOURNEY_CMD no configurado)\n'
   else

@@ -1,0 +1,195 @@
+#!/usr/bin/env sh
+# Prueba el ratchet de autonomía. Contrato: FACTORY.md §6.1.
+# Un ratchet que se autoasciende no es un ratchet: esto prueba que la promoción exige
+# evidencia consecutiva y que un escape la deshace.
+#
+#   scripts/ratchet.test
+#
+# Sale 0 si el cálculo del escalón respeta §6.1; 1 si no.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+if [ -x "$here/ratchet" ]; then
+  ratchet="$here/ratchet"
+else
+  ratchet="$here/ratchet.py"
+fi
+
+if [ ! -f "$ratchet" ]; then
+  printf 'ratchet.test: no encuentro el ratchet junto a %s\n' "$0" >&2
+  exit 1
+fi
+
+python=${RATCHET_PYTHON:-python3}
+fail=0
+
+note_fail() {
+  printf 'FALLO: %s\n' "$1" >&2
+  fail=1
+}
+
+note_ok() {
+  printf 'ok: %s\n' "$1"
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT INT TERM
+journal="$scratch/ratchet.jsonl"
+lanes="$scratch/lanes.md"
+
+reset() {
+  rm -f "$journal" "$lanes"
+}
+
+record() {
+  "$python" "$ratchet" --journal "$journal" --lanes "$lanes" record "$@" >/dev/null 2>&1
+}
+
+green5() {
+  category=$1
+  i=1
+  while [ "$i" -le 5 ]; do
+    record --category "$category" --surface ui --card "CARD-000$i" --sha "sha$i" \
+      --date "2026-12-0$i" --verifier-conforme
+    i=$((i + 1))
+  done
+}
+
+# 1. Cinco verdes sin escapes recomiendan subir a muestreo.
+reset
+green5 doc
+out=$("$python" "$ratchet" --journal "$journal" --lanes "$lanes" promote 2>&1)
+got=$?
+if [ "$got" -eq 0 ] && printf '%s' "$out" | grep -q 'doc: humano -> muestreo'; then
+  note_ok 'cinco verdes recomiendan humano -> muestreo'
+else
+  note_fail "cinco verdes (exit $got): $out"
+fi
+
+# 2. Cuatro verdes no alcanzan para N=5.
+reset
+i=1
+while [ "$i" -le 4 ]; do
+  record --category short --surface ui --card "C-$i" --sha "s$i" --date "2026-12-0$i" --verifier-conforme
+  i=$((i + 1))
+done
+out=$("$python" "$ratchet" --journal "$journal" --lanes "$lanes" promote 2>&1)
+if printf '%s' "$out" | grep -q 'ninguna categoría cumple'; then
+  note_ok 'cuatro verdes no promueven'
+else
+  note_fail "cuatro verdes: $out"
+fi
+
+# 3. Un escape corta la racha: cinco verdes, un escape, dos verdes -> no promueve.
+reset
+green5 flaky
+record --category flaky --surface ui --card C-E --sha se --date 2026-12-06 --escape
+record --category flaky --surface ui --card C-7 --sha s7 --date 2026-12-07 --verifier-conforme
+record --category flaky --surface ui --card C-8 --sha s8 --date 2026-12-08 --verifier-conforme
+out=$("$python" "$ratchet" --journal "$journal" --lanes "$lanes" promote 2>&1)
+if printf '%s' "$out" | grep -q 'ninguna categoría cumple'; then
+  note_ok 'un escape corta la racha y bloquea la promoción'
+else
+  note_fail "escape corta la racha: $out"
+fi
+
+# 4. Un escape degrada: 5 verdes (-> muestreo) y un escape vuelve a humano. Si el tablero
+#    lo declara en `auto`, el check detecta la discrepancia.
+reset
+green5 doc
+cat >"$lanes" <<'MD'
+| Categoría | Superficie | Escalón | Slices verdes | Escapes | Último cambio | Nota |
+| --- | --- | --- | --- | --- | --- | --- |
+| doc | ui | auto | 5 | 1 | 2026-12-06 | promovida a mano |
+MD
+record --category doc --surface ui --card C-E --sha se --date 2026-12-09 --escape
+out=$("$python" "$ratchet" --journal "$journal" --lanes "$lanes" check 2>&1)
+got=$?
+if [ "$got" -eq 1 ] && printf '%s' "$out" | grep -q "declara 'auto' pero la evidencia da 'humano'"; then
+  note_ok 'un escape degrada el escalón calculado'
+else
+  note_fail "escape degrada (exit $got): $out"
+fi
+
+# 5. Tablero coherente: check sale 0.
+reset
+green5 doc
+cat >"$lanes" <<'MD'
+| Categoría | Superficie | Escalón | Slices verdes | Escapes | Último cambio | Nota |
+| --- | --- | --- | --- | --- | --- | --- |
+| doc | ui | muestreo | 5 | 0 | 2026-12-05 | ok |
+MD
+out=$("$python" "$ratchet" --journal "$journal" --lanes "$lanes" check 2>&1)
+got=$?
+if [ "$got" -eq 0 ] && printf '%s' "$out" | grep -q 'coincide con la evidencia'; then
+  note_ok 'tablero coherente sale 0'
+else
+  note_fail "tablero coherente (exit $got): $out"
+fi
+
+# 6. Categoría sin evidencia: el tablero no puede declararla en auto.
+reset
+green5 doc
+cat >"$lanes" <<'MD'
+| Categoría | Superficie | Escalón | Slices verdes | Escapes | Último cambio | Nota |
+| --- | --- | --- | --- | --- | --- | --- |
+| otra | ui | auto | 9 | 0 | 2026-12-05 | sin evidencia |
+MD
+out=$("$python" "$ratchet" --journal "$journal" --lanes "$lanes" check 2>&1)
+got=$?
+if [ "$got" -eq 1 ] && printf '%s' "$out" | grep -q "declara 'auto' pero la evidencia da 'humano'"; then
+  note_ok 'una categoría sin evidencia arranca en humano'
+else
+  note_fail "categoría sin evidencia (exit $got): $out"
+fi
+
+# 7. El journal es append-only: dos registros dejan dos líneas.
+reset
+record --category a --surface ui --card C-1 --sha s1 --date 2026-12-01
+record --category a --surface ui --card C-2 --sha s2 --date 2026-12-02
+lines=$(wc -l <"$journal" | tr -d ' ')
+if [ "$lines" = "2" ]; then
+  note_ok 'el journal acumula una línea por slice'
+else
+  note_fail "el journal tenía $lines líneas"
+fi
+
+# 8. Journal corrupto: no verificable (3), no un verde silencioso.
+reset
+printf 'esto no es json\n' >"$journal"
+out=$("$python" "$ratchet" --journal "$journal" --lanes "$lanes" show 2>&1)
+got=$?
+if [ "$got" -eq 3 ]; then
+  note_ok 'journal corrupto sale 3'
+else
+  note_fail "journal corrupto (exit $got): $out"
+fi
+
+# 9. --date es obligatorio: no se infiere del reloj.
+reset
+out=$("$python" "$ratchet" --journal "$journal" record --category a --surface ui --card C \
+  --sha s 2>&1)
+got=$?
+if [ "$got" -ne 0 ]; then
+  note_ok 'registrar sin fecha falla (la evidencia se declara, no se infiere)'
+else
+  note_fail "registrar sin fecha no falló: $out"
+fi
+
+# 10. El tablero se deriva: show refleja el escalón calculado.
+reset
+green5 doc
+out=$("$python" "$ratchet" --journal "$journal" --lanes "$lanes" show 2>&1)
+if printf '%s' "$out" | grep -q 'muestreo'; then
+  note_ok 'show deriva el escalón desde la evidencia'
+else
+  note_fail "show derivado: $out"
+fi
+
+if [ "$fail" -ne 0 ]; then
+  printf '\nratchet.test: FALLÓ\n' >&2
+  exit 1
+fi
+
+printf '\nratchet.test: OK\n'
+exit 0

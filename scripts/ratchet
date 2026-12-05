@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+# Ratchet de autonomía. Contrato: FACTORY.md §6.1 y QUALITY.md §3.3.
+# Copiar a scripts/ratchet y dar permiso de ejecución.
+#
+#   scripts/ratchet record --category <c> --surface <s> --card <CARD> --sha <sha> [--escape]
+#   scripts/ratchet show                       tablero calculado desde la evidencia
+#   scripts/ratchet check                      sale 1 si el tablero de lanes.md no cuadra
+#   scripts/ratchet promote                    propone promociones (no las aplica)
+#
+# El problema que resuelve
+#
+#   `FACTORY.md` §6.1 exige que el escalón de una categoría se edite "solo con evidencia" y
+#   que el historial sea auditable. Si alguien escribe el número a mano, no hay forma de
+#   saber por qué una categoría está en `auto`: es una opinión disfrazada de registro.
+#
+#   La evidencia va a un journal append-only (`docs/ratchet.jsonl`), una línea por slice
+#   verificada. El tablero de `docs/lanes.md` se **deriva** de ese journal. Entonces:
+#
+#     - la promoción es un cálculo, no una decisión de memoria;
+#     - la degradación por escape es automática (§6.1 lo dice: "sin discusión");
+#     - cada cambio se puede reconstruir desde las líneas que lo causaron.
+#
+# Qué aplica y qué solo recomienda
+#
+#   - **Degradación:** se calcula y se reporta; un escape siempre pesa, no hay excepción.
+#   - **Promoción:** se **recomienda**, no se aplica. §6.1 exige que `muestreo` → `auto`
+#     tenga la aprobación humana de las muestras, y esa aprobación no está en el journal.
+#     Aplicarla sola sería un ratchet que se autoasciende.
+#
+# Salidas: 0 ok · 1 hay discrepancia o la promoción no procede · 3 no se pudo leer.
+#
+# Variables:
+#   RATCHET_JOURNAL  journal de evidencia  (default: docs/ratchet.jsonl)
+#   RATCHET_LANES    tablero              (default: docs/lanes.md)
+#   RATCHET_N        slices para promover (default: 5)
+import argparse
+import json
+import os
+import re
+import sys
+
+STEPS = ["humano", "muestreo", "auto"]
+JOURNAL = os.environ.get("RATCHET_JOURNAL", "docs/ratchet.jsonl")
+LANES = os.environ.get("RATCHET_LANES", "docs/lanes.md")
+N_DEFAULT = int(os.environ.get("RATCHET_N", "5"))
+
+
+def read_journal(path):
+    if not os.path.isfile(path):
+        return []
+    entries = []
+    with open(path, encoding="utf-8") as journal:
+        for number, line in enumerate(journal, 1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                raise ValueError("línea %d del journal no es JSON: %s" % (number, line[:80]))
+            for field in ("category", "surface", "card", "sha"):
+                if not entry.get(field):
+                    raise ValueError("línea %d del journal no declara `%s`" % (number, field))
+            entries.append(entry)
+    return entries
+
+
+def streak(entries, n=None):
+    """Simula el ratchet sobre el journal, en orden.
+
+    El escalón es path-dependent (ver `current_step`), así que se acumula acá mientras se
+    recorre la evidencia. Una racha que llega a N es un evento de promoción: sube un escalón
+    y el contador de racha vuelve a cero, para que la próxima promoción tenga que ganarse otra
+    vez.
+
+    Un escape corta la racha y baja un escalón. Así, cinco verdes, un escape y dos verdes
+    dejan la categoría en `humano`: la degradación es real, no contable.
+    """
+    if n is None:
+        n = N_DEFAULT
+    state = {}
+    for entry in entries:
+        category = entry["category"]
+        bucket = state.setdefault(category, {
+            "surface": entry.get("surface"),
+            "step": 0,
+            "green_run": 0,
+            "total_green": 0,
+            "escapes": 0,
+            "last": None,
+        })
+        if entry.get("escape"):
+            bucket["escapes"] += 1
+            bucket["green_run"] = 0
+            bucket["step"] = max(0, bucket["step"] - 1)
+        else:
+            bucket["green_run"] += 1
+            bucket["total_green"] += 1
+            if bucket["green_run"] >= n:
+                bucket["step"] = min(bucket["step"] + 1, len(STEPS) - 1)
+                bucket["green_run"] = 0
+        bucket["last"] = entry.get("date") or entry.get("sha")
+        bucket["surface"] = entry.get("surface") or bucket["surface"]
+    return state
+
+
+def current_step(category, state, n=None):
+    """Escalón actual, simulado sobre el journal en orden.
+
+    El escalón es *path-dependent*: depende del orden de los eventos, no solo de los totales.
+    Cinco verdes y después un escape no es lo mismo que un escape y después cinco verdes. Por
+    eso se simula la secuencia en vez de contar agregados.
+
+    Reglas (FACTORY.md §6.1):
+
+    - Arranca en `humano`.
+    - Cada bloque de **N slices verdes consecutivas** sube **un** escalón.
+    - Un **escape** baja un escalón y corta la racha.
+    - Nunca sale de [humano, auto].
+    """
+    if n is None:
+        n = N_DEFAULT
+    bucket = state.get(category)
+    if bucket is None:
+        return "humano"
+    return STEPS[bucket["step"]]
+
+
+def recommendation(category, state, declared):
+    """Propone el movimiento que la evidencia sostiene y el tablero todavía no refleja.
+
+    Compara lo **calculado** contra lo **declarado** en `lanes.md`. Si la evidencia da más
+    que el tablero, hay algo para aplicar. Nunca propone más de un escalón, y para llegar a
+    `auto` sólo indica que la evidencia lo sostiene: la aprobación humana de las muestras no
+    está en el journal (FACTORY.md §6.1).
+    """
+    bucket = state.get(category)
+    if bucket is None:
+        return None
+    computed = STEPS[bucket["step"]]
+    current = declared.get(category, "humano")
+    if STEPS.index(computed) <= STEPS.index(current):
+        return None
+
+    target = STEPS[STEPS.index(current) + 1]
+    note = "promoción mecánica lista"
+    if target == "auto":
+        note = ("la evidencia sostiene `auto`, pero §6.1 exige la aprobación humana de las "
+                "muestras: no se aplica sola")
+    return {
+        "category": category,
+        "from": current,
+        "to": target,
+        "supported": computed,
+        "green_run": bucket["total_green"],
+        "note": note,
+    }
+
+
+def cmd_record(args):
+    entry = {
+        "date": args.date or "",
+        "category": args.category,
+        "surface": args.surface,
+        "card": args.card,
+        "sha": args.sha,
+        "check_full": not args.no_check_full,
+        "verifier": "conforme" if args.verifier_conforme else "no-conforme",
+        "escape": bool(args.escape),
+        "operated": args.operated,
+        "note": args.note or "",
+    }
+    if not entry["date"]:
+        print("ratchet: --date es obligatorio (no se infiere del reloj: la evidencia se declara)",
+              file=sys.stderr)
+        return 2
+
+    directory = os.path.dirname(args.journal)
+    if directory and not os.path.isdir(directory):
+        os.makedirs(directory, exist_ok=True)
+    with open(args.journal, "a", encoding="utf-8") as journal:
+        journal.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    print("ratchet: registrado %s / %s (escape=%s)" % (
+        entry["category"], entry["card"], entry["escape"]))
+    return 0
+
+
+def cmd_show(args):
+    try:
+        entries = read_journal(args.journal)
+    except ValueError as exc:
+        print("ratchet: %s" % exc, file=sys.stderr)
+        return 3
+
+    state = streak(entries, args.n)
+    if not state:
+        print("ratchet: sin evidencia en %s" % args.journal)
+        return 0
+
+    print("%-24s %-18s %-9s %6s %7s  %s" % (
+        "categoría", "superficie", "escalón", "verdes", "escapes", "último"))
+    for category in sorted(state):
+        bucket = state[category]
+        print("%-24s %-18s %-9s %6d %7d  %s" % (
+            category[:24], (bucket["surface"] or "-")[:18],
+            current_step(category, state), bucket["green_run"],
+            bucket["escapes"], bucket["last"] or "-"))
+    return 0
+
+
+def cmd_promote(args):
+    try:
+        entries = read_journal(args.journal)
+    except ValueError as exc:
+        print("ratchet: %s" % exc, file=sys.stderr)
+        return 3
+
+    state = streak(entries, args.n)
+    declared = parse_board(args.lanes)
+    categories = sorted(set(state) | set(declared))
+    proposals = [p for p in (recommendation(c, state, declared) for c in categories) if p]
+    if not proposals:
+        print("ratchet: ninguna categoría cumple las condiciones de promoción (N=%d)" % args.n)
+        return 0
+
+    for proposal in proposals:
+        print("ratchet: %s: %s -> %s (%d verdes, 0 escapes)" % (
+            proposal["category"], proposal["from"], proposal["to"], proposal["green_run"]))
+        print("  %s" % proposal["note"])
+    print("\nratchet: esto es una recomendación. Aplicarla es editar %s con la evidencia."
+          % args.lanes)
+    return 0
+
+
+def parse_board(lanes_path):
+    """Lee el tablero de lanes.md: categoría -> escalón declarado."""
+    declared = {}
+    if not os.path.isfile(lanes_path):
+        return declared
+    in_table = False
+    with open(lanes_path, encoding="utf-8") as lanes:
+        for line in lanes:
+            stripped = line.strip()
+            if stripped.startswith("|"):
+                cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+                if len(cells) < 3:
+                    continue
+                head = cells[0].lower()
+                if head in ("categoría", "categoria"):
+                    in_table = True
+                    continue
+                if set(cells[0]) <= set("-:"):
+                    continue
+                if in_table:
+                    step = cells[2].strip("`").lower()
+                    if step in STEPS:
+                        declared[cells[0]] = step
+            elif in_table and stripped and not stripped.startswith("|"):
+                in_table = False
+    return declared
+
+
+def cmd_check(args):
+    try:
+        entries = read_journal(args.journal)
+    except ValueError as exc:
+        print("ratchet: %s" % exc, file=sys.stderr)
+        return 3
+
+    state = streak(entries, args.n)
+    declared = parse_board(args.lanes)
+    if not declared:
+        print("ratchet: %s no tiene un tablero con escalones" % args.lanes)
+        return 3
+
+    problems = 0
+    for category, step in sorted(declared.items()):
+        if step.startswith("<"):
+            continue  # fila del template sin completar
+        computed = current_step(category, state)
+        if computed != step:
+            print("ratchet: %s declara '%s' pero la evidencia da '%s'" % (
+                category, step, computed))
+            problems += 1
+        else:
+            print("ok: %s en '%s'" % (category, step))
+
+    if problems:
+        print("\nratchet: %d discrepancia(s). El tablero se edita con evidencia, no a mano."
+              % problems, file=sys.stderr)
+        return 1
+    print("\nratchet: el tablero coincide con la evidencia")
+    return 0
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(
+        prog="ratchet",
+        description="Calcula el escalón de autonomía desde la evidencia (FACTORY.md §6.1).",
+    )
+    parser.add_argument("--journal", default=JOURNAL, help="journal de evidencia")
+    parser.add_argument("--lanes", default=LANES, help="tablero de lanes.md")
+    parser.add_argument("--n", type=int, default=N_DEFAULT,
+                        help="slices consecutivas para promover (default: %d)" % N_DEFAULT)
+
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    record = commands.add_parser("record", help="registra una slice verificada")
+    record.add_argument("--category", required=True)
+    record.add_argument("--surface", required=True)
+    record.add_argument("--card", required=True)
+    record.add_argument("--sha", required=True)
+    record.add_argument("--date", required=True, help="YYYY-MM-DD (no se infiere del reloj)")
+    record.add_argument("--escape", action="store_true", help="la slice produjo un escape")
+    record.add_argument("--operated", type=float, default=None,
+                        help="superficie operada de la slice")
+    record.add_argument("--no-check-full", action="store_true")
+    record.add_argument("--verifier-conforme", action="store_true")
+    record.add_argument("--note", default="")
+
+    commands.add_parser("show", help="tablero calculado desde la evidencia")
+    commands.add_parser("promote", help="propone promociones (no las aplica)")
+    commands.add_parser("check", help="verifica que lanes.md coincida con la evidencia")
+
+    args = parser.parse_args(argv)
+    if args.command == "record":
+        return cmd_record(args)
+    if args.command == "show":
+        return cmd_show(args)
+    if args.command == "promote":
+        return cmd_promote(args)
+    if args.command == "check":
+        return cmd_check(args)
+    parser.print_usage(sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,212 @@
+#!/usr/bin/env sh
+# Prueba el cálculo de superficie operada. Contrato: QUALITY.md §3.3.
+# La métrica que el documento prohíbe escribir a mano tiene que fallar cuando se falsea:
+# esto prueba que un journey inexistente o que no nombra el criterio no cuenta.
+#
+#   scripts/operated.test
+#
+# Sale 0 si la métrica distingue cobertura real de declarada; 1 si no.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+if [ -x "$here/operated" ]; then
+  operated="$here/operated"
+else
+  operated="$here/operated.py"
+fi
+
+if [ ! -f "$operated" ]; then
+  printf 'operated.test: no encuentro el cálculo junto a %s\n' "$0" >&2
+  exit 1
+fi
+
+python=${OPERATED_PYTHON:-python3}
+fail=0
+
+note_fail() {
+  printf 'FALLO: %s\n' "$1" >&2
+  fail=1
+}
+
+note_ok() {
+  printf 'ok: %s\n' "$1"
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT INT TERM
+
+# Proyecto de prueba con dois superficies y tres criterios de UI.
+setup() {
+  rm -rf "$scratch/proj"
+  mkdir -p "$scratch/proj/docs/cards" "$scratch/proj/tests/journeys"
+  cd "$scratch/proj" || exit 1
+
+  cat >docs/cards/CARD-0001.md <<'MD'
+> **Slice:** done · **Aprobada:** sí
+
+## Criterios de aceptación
+
+- [x] AC-1 (nivel: journey · oráculo: estado) al guardar la tarea aparece en la lista
+- [x] AC-2 (nivel: journey · oráculo: estado) al borrar la tarea desaparece de la lista
+- [x] AC-3 (nivel: unit · oráculo: estado) el cálculo del total es correcto
+
+## Journeys
+
+- AC-1 → `tests/journeys/tasks.spec.ts` — afirma: la fila nueva está en la lista
+- AC-2 → `tests/journeys/tasks.spec.ts` — afirma: la fila ya no está
+MD
+
+  cat >tests/journeys/tasks.spec.ts <<'TS'
+import { test, expect } from "@playwright/test";
+
+test("AC-1: al guardar la tarea aparece en la lista", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("listitem")).toHaveText("comprar pan");
+});
+
+test("AC-2: al borrar la tarea desaparece de la lista", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("listitem")).toHaveCount(0);
+});
+TS
+}
+
+run() {
+  label=$1
+  want=$2
+  shift 2
+  out=$(cd "$scratch/proj" && "$python" "$operated" "$@" 2>&1)
+  got=$?
+  if [ "$got" -ne "$want" ]; then
+    note_fail "$label (esperado exit $want, obtuvo $got)"
+    printf '%s\n' "$out" | sed 's/^/    /' >&2
+  else
+    note_ok "$label"
+  fi
+}
+
+# 1. Dos criterios de UI, dos cubiertos: 100%.
+setup
+out=$(cd "$scratch/proj" && "$python" "$operated" 2>&1)
+got=$?
+if [ "$got" -eq 0 ] && printf '%s' "$out" | grep -q 'superficie=tasks: journeys=1, criterios_ui=2 -> operated=100.0'; then
+  note_ok 'dos de dos cubiertos da 100.0 con el formato del contrato'
+else
+  note_fail "formato y 100.0 (exit $got): $out"
+fi
+
+# 2. El criterio unit no cuenta como criterio de UI.
+if printf '%s' "$out" | grep -q 'criterios_ui=2'; then
+  note_ok 'el criterio de nivel unit no cuenta como superficie'
+else
+  note_fail "criterios_ui debía ser 2 (AC-3 es unit): $out"
+fi
+
+# 3. Declarar un journey que no existe NO sube la métrica.
+cat >>docs/cards/CARD-0001.md <<'MD'
+- AC-3 → `tests/journeys/tasks.spec.ts` — afirma: inventado
+MD
+# AC-3 es unit, así que no entra; ahora un criterio journey sin archivo:
+sed -i 's|- \[x\] AC-3 (nivel: unit|- [x] AC-3 (nivel: journey|' docs/cards/CARD-0001.md
+run 'un journey inexistente no cuenta' 1
+
+# 4. Un journey que existe pero no nombra el criterio tampoco cuenta.
+setup
+sed -i 's|AC-2: al borrar|ACX: al borrar|' tests/journeys/tasks.spec.ts
+out=$(cd "$scratch/proj" && "$python" "$operated" 2>&1)
+got=$?
+if [ "$got" -eq 1 ] && printf '%s' "$out" | grep -q 'operated=50.0'; then
+  note_ok 'un journey que no nombra el criterio da 50.0'
+else
+  note_fail "journey sin el id del criterio (exit $got): $out"
+fi
+
+# 5. Criterio de UI sin entrada en ## Journeys: cuenta como no cubierto.
+setup
+sed -i '/AC-2 → /d' docs/cards/CARD-0001.md
+out=$(cd "$scratch/proj" && "$python" "$operated" 2>&1)
+if printf '%s' "$out" | grep -q 'operated=50.0'; then
+  note_ok 'criterio sin entrada en Journeys da 50.0'
+else
+  note_fail "criterio sin entrada (${out})"
+fi
+
+# 6. Umbral configurable: con --min 100 y 100.0, sale 0.
+setup
+run 'umbral 100 con 100.0 sale 0' 0 --min 100
+
+# 7. Bajo el umbral, sale 1.
+setup
+sed -i '/AC-2 → /d' docs/cards/CARD-0001.md
+run 'bajo el umbral sale 1' 1 --min 80
+
+# 8. Sin criterios de UI: no inventa métrica, sale 0.
+setup
+sed -i 's|nivel: journey|nivel: render|g' docs/cards/CARD-0001.md
+out=$(cd "$scratch/proj" && "$python" "$operated" 2>&1)
+got=$?
+if [ "$got" -eq 0 ] && printf '%s' "$out" | grep -q 'sin superficie operable'; then
+  note_ok 'sin criterios de UI no inventa métrica'
+else
+  note_fail "sin criterios de UI (exit $got): $out"
+fi
+
+# 9. Directorio inexistente: no verificable (3).
+out=$(cd "$scratch/proj" && "$python" "$operated" --cards no-existe 2>&1)
+got=$?
+if [ "$got" -eq 3 ]; then
+  note_ok 'directorio inexistente sale 3'
+else
+  note_fail "directorio inexistente (exit $got)"
+fi
+
+# 10. La superficie sale del campo explícito si la tarjeta lo declara.
+setup
+sed -i '1a > **Superficie:** tablero-tareas' docs/cards/CARD-0001.md
+out=$(cd "$scratch/proj" && "$python" "$operated" 2>&1)
+if printf '%s' "$out" | grep -q 'superficie=tablero-tareas'; then
+  note_ok 'la superficie explícita manda sobre el nombre del archivo'
+else
+  note_fail "superficie explícita ($out)"
+fi
+
+# 11. Una tarjeta NO cerrada no cuenta: QUALITY.md §3.3 dice "slices cerradas".
+setup
+sed -i 's/> \*\*Slice:\*\* done/> **Slice:** qa/' docs/cards/CARD-0001.md
+out=$(cd "$scratch/proj" && "$python" "$operated" 2>&1)
+got=$?
+if [ "$got" -eq 0 ] && printf '%s' "$out" | grep -q 'sin superficie operable' &&
+   printf '%s' "$out" | grep -q 'abierta, no cuenta'; then
+  note_ok 'una tarjeta en qa no diluye la métrica'
+else
+  note_fail "tarjeta abierta (exit $got): $out"
+fi
+
+# 12. Mezcla: una cerrada completa y una abierta no tocan el número de la cerrada.
+setup
+cat >docs/cards/CARD-0002.md <<'MD'
+> **Slice:** wip · **Aprobada:** sí
+
+## Criterios de aceptación
+
+- [ ] AC-9 (nivel: journey · oráculo: estado) flujo en vuelo
+
+## Journeys
+
+- AC-9 → `tests/journeys/tasks.spec.ts` — afirma: algo
+MD
+out=$(cd "$scratch/proj" && "$python" "$operated" 2>&1)
+got=$?
+if [ "$got" -eq 0 ] && printf '%s' "$out" | grep -q 'operated=100.0'; then
+  note_ok 'la slice en wip no cambia el número de la cerrada'
+else
+  note_fail "mezcla cerrada/abierta (exit $got): $out"
+fi
+
+if [ "$fail" -ne 0 ]; then
+  printf '\noperated.test: FALLÓ\n' >&2
+  exit 1
+fi
+
+printf '\noperated.test: OK\n'
+exit 0
