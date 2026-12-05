@@ -20,31 +20,45 @@
 
 ## En curso
 
+- **CARD-0002** (pestañas y splits) **REABIERTA: en `wip`** (2026-12-05), rama
+  `slice/CARD-0002-panes-tabs`. La verificación ronda 2 **rechazó**.
+  - **El gate estaba verde y el producto roto.** `check --full` pasó (28 tests, 7 journeys,
+    `operated=100.0`) y aun así las pestañas **no crean sesión propia**: hay una sola
+    `TerminalView` compartida (`WorkspaceView.tsx:170`; `sessionKey` siempre `0`).
+  - **D2:** AC-2, AC-3 y AC-5 incumplidos. Operado: con 2 pestañas hay 1 solo textbox y `hola`
+    y `dos` aparecen en ambas.
+  - **D3:** el journey de tabs estaba derivado de la implementación (`tabs.spec.ts:23-31`); su
+    `.not.toContain("dos")` es vacua y pasa sobre el producto roto.
+  - **D4:** AC-6 cuenta pestañas como sesiones; el error se setea en la UI, no viene del núcleo.
+  - **D5:** AC-7 hay que **re-medir** después del fix (hoy «6 terminales» = 1 sesión).
+  - Tip rechazado: `38753aa`. Evidencia: `artifacts/verify/CARD-0002-tabs-and-splits-38753aa*.json`.
+  - Detalle completo y runbook: `docs/cards/CARD-0002-tabs-and-splits.md` § «Verificación
+    independiente (ronda 2)» y § «Runbook de reparación». Paquete: `docs/review-packet.md`
+    § «CARD-0002 — Ronda 2».
+  - La higiene de la fábrica ya está en la rama (merge de `develop`, commit `b6b2d3a`), así que
+    `scripts/verify`, `card-check` y `operated` funcionan ahí.
 - **CARD-0001** (panel de terminal con PTY real) **`done`**, mergeada a `develop`
   (2026-11-29, `7df9fba`). Ronda 2 conforme: D1/D2/D3 mueren, AC-1..AC-4 operados, AC-5 con
-  compositing off (`ADR-0003`, 159.0 MB).
-- **CARD-0002** (pestañas y splits) **en `qa`**, rama `slice/CARD-0002-panes-tabs`, PR #3
-  abierto y `MERGEABLE`. Implementada y verificada; **falta la decisión del humano**.
-  - Tip: `17ba8d8`. `check --full` verde (28 tests + 7 journeys); CI `check` y `journeys`
-    verdes (journeys forzados por `workflow_dispatch`).
-  - Verificación independiente (ronda 1) encontró **D1** (el `aria-valuenow` del separador
-    llevaba un contador local desacoplado del modelo); **corregido** en `23d7c62` con journey
-    endurecido y mutación confirmada.
-  - Paquete: `docs/review-packet.md` § «CARD-0002 — Ronda 1».
-  - Único archivo sin trackear: `.commandcode/taste/` (local, no versionado).
+  compositing off (`ADR/0003`, 159.0 MB).
 
 ## Próximo paso
 
-- **Decidir (humano) los dos puntos de proceso** del paquete de CARD-0002 antes de mergear:
-  1. **CI**: `journeys` es opt-in en PR (etiqueta `journeys`, `workflow_dispatch` o push). Un
-     PR puede mergearse con journeys sin correr. ¿Hacerlo obligatorio en todo PR o exigirlo
-     por protección de rama?
-  2. **Cobertura del diff** (~9 %, React no instrumentado por V8): aceptar como deuda (igual
-     que CARD-0001) o pedir tests de componente.
-- Si se decide mergear: squash de PR #3 a `develop`, tarjeta a `done`, actualizar `lanes.md`
-  (2 slices verdes en la categoría "terminal PTY") y este archivo.
-- Después: intake de **CARD-0003** (bloques de comando / OSC 133).
-- Deudas declaradas, no bloquean:
+**Reparar CARD-0002** siguiendo el runbook de su tarjeta. Orden obligatorio: **primero el
+journey, después el fix** — al revés se escribe el test contra la implementación, que es D3.
+
+1. Reproducir el defecto a mano (`VITE_IPC=fake`, `echo hola`, «New tab», contar textboxes).
+2. Endurecer `tests/journeys/tabs.spec.ts`: exigir 2 inputs, escribir en `.nth(1)`, afirmar
+   que `dos` no aparece en `.nth(0)`, y para AC-5 que la pestaña restante **responde**.
+3. Confirmar que el journey nuevo **falla** con el código actual (esa salida es la evidencia
+   de la mutación).
+4. Aplicar el fix: `key` por pestaña+pane (mínimo imprescindible), `sessionKey` real, y
+   `terminal_close` al cerrar pestaña.
+5. `./scripts/check --full`, re-medir AC-7, y volver a verificar:
+   `./scripts/verify CARD-0002-tabs-and-splits --model <otro modelo>`.
+6. Pasar a `qa` solo con veredicto `0` (mergear) o `2` (revisar). **No mergear en `rechazar`.**
+
+Después del merge: intake de **CARD-0003** (bloques de comando / OSC 133).
+Deudas declaradas, no bloquean:
   - Cobertura del diff estructural en UI React (CARD-0001 y CARD-0002); atacar en una slice de
     testing (component tests + journey instrumentation).
   - Journey del binario nativo (Tauri WebDriver) — slice de infraestructura de test.

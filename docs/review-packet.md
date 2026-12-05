@@ -384,9 +384,57 @@ si `journeys` pasa a obligatorio en PR o se exige por protección de rama.
 ## Decisión
 
 - [ ] Mergear (carril auto)
-- [x] **Revisar** dos puntos de proceso antes de mergear: (1) `journeys` opt-in en CI, (2)
+- [ ] **Revisar** dos puntos de proceso antes de mergear: (1) `journeys` opt-in en CI, (2)
       cobertura del diff estructural como deuda declarada. La funcionalidad está conforme.
 - [ ] Rechazar
 - [ ] Aprobar release / operación irreversible
 
 Firma: verificador independiente · 2026-11-29 · tip `23d7c62`
+
+---
+
+# CARD-0002 — Ronda 2 (2026-12-05)
+
+> **Esta ronda anula la decisión de la ronda 1.** La anterior se hizo con checkout independiente
+> pero **sin operar la app** en las pestañas; esta se hizo con `scripts/verify`, que corre el
+> gate determinista y después opera el flujo.
+
+## Verificación
+
+- `check`: **verde** · `check --full`: **verde** (28 tests, 7 journeys, cobertura parseable,
+  `operated=100.0`) · sha `38753aa`
+- Ejecutado con: `./scripts/verify CARD-0002-tabs-and-splits --model deepseek/deepseek-v4.1-flash`
+- Evidencia: `artifacts/verify/CARD-0002-tabs-and-splits-38753aa*.json`
+
+**El gate determinista estaba verde y el producto está roto.** Es el caso que justifica la
+capa de verificación independiente: ningún test ni cobertura detecta que dos pestañas
+comparten una sesión.
+
+## Hallazgos
+
+| # | Hallazgo | AC afectados |
+| --- | --- | --- |
+| **D2** | Las pestañas no crean sesión: una sola `TerminalView`/sesión compartida (`WorkspaceView.tsx:170`, `sessionKey` siempre `0`). Operado: 1 textbox con 2 pestañas; `hola` y `dos` en ambas. | AC-2, AC-3, AC-5 |
+| **D3** | El journey está derivado de la implementación: no exige 2 inputs, escribe en la 1.ª y su `.not.toContain("dos")` es vacua. Pasa sobre el producto roto. | AC-2, AC-3, AC-5 |
+| **D4** | AC-6 cuenta pestañas como sesiones; el error se setea en la UI, no viene del núcleo. | AC-6 |
+| **D5** | AC-7 no re-medible con el defecto activo (6 pestañas = 1 sesión). | AC-7 |
+
+Conformes: **AC-1** (unit), **AC-4** y **AC-8** (splits operados).
+
+## Operación del producto (exploratoria)
+
+- `echo hola` en pestaña 1, «New tab» → **un solo** `getByRole("textbox")`; la pestaña 2
+  arranca con la salida de la 1.
+- `echo dos` en la «nueva» → aparece también al volver a la 1.ª.
+- Split right/down: panes independientes, separador mueve proporción real (50→55, límites
+  20/80) — conforme.
+- Abrir pestaña con 3 panes abiertos: el pane colapsa a uno.
+
+## Decisión
+
+- [ ] Mergear
+- [ ] Revisar
+- [x] **Rechazar** — D2 incumple AC-2, AC-3 y AC-5. Vuelve a `wip`.
+- [ ] Aprobar release / operación irreversible
+
+Firma: verificador independiente (modelo distinto) · 2026-12-05 · tip `38753aa`

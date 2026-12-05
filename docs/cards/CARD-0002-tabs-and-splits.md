@@ -1,6 +1,11 @@
 # CARD-0002: Pestañas y splits
 
-> **Slice:** qa · **Aprobada:** sí · **Rama:** `slice/CARD-0002-panes-tabs`
+> **Slice:** wip · **Aprobada:** sí · **Rama:** `slice/CARD-0002-panes-tabs`
+
+> **Reabierta el 2026-12-05.** La verificación ronda 2 (con `scripts/verify`) **rechazó**:
+> las pestañas no crean sesión propia. Los criterios AC-2, AC-3 y AC-5 **no** estaban
+> cumplidos; el journey los daba por buenos porque estaba derivado de la implementación.
+> Ver § «Verificación independiente (ronda 2)». Los checkboxes de esos AC se desmarcaron.
 
 ## Hipótesis
 
@@ -41,14 +46,14 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
 - [x] AC-1 (nivel: unit · oráculo: invariante) El modelo de panes/pestañas rechaza cerrar la
       última pestaña (la app siempre tiene al menos una), y asignar foco mantiene exactamente
       un pane activo.
-- [x] AC-2 (nivel: journey · oráculo: estado) En la UI, con una terminal abierta, «nueva
+- [ ] AC-2 (nivel: journey · oráculo: estado) En la UI, con una terminal abierta, «nueva
       pestaña» abre una segunda sesión: escribir `echo dos` en la nueva muestra `dos` en la
       nueva y **no** en la primera.
-- [x] AC-3 (nivel: journey · oráculo: estado) Cambiar de pestaña conserva la salida de cada
+- [ ] AC-3 (nivel: journey · oráculo: estado) Cambiar de pestaña conserva la salida de cada
       sesión: `hola` sigue en la pestaña 1 y `dos` en la pestaña 2 tras alternar.
 - [x] AC-4 (nivel: journey · oráculo: estado) Dividir el pane muestra dos terminales
       independientes lado a lado; escribir en una no aparece en la otra.
-- [x] AC-5 (nivel: journey · oráculo: estado) Cerrar una pestaña cierra **solo** su sesión: la
+- [ ] AC-5 (nivel: journey · oráculo: estado) Cerrar una pestaña cierra **solo** su sesión: la
       otra sigue escribiendo y leyendo después del cierre.
 - [x] AC-6 (nivel: contract · oráculo: invariante) Con 12 sesiones abiertas, la UI no permite
       la 13.ª y muestra el error del núcleo; al cerrar una, la 13.ª vuelve a ser posible.
@@ -155,25 +160,125 @@ corra por defecto en todo PR, o que la protección de rama exija ese check.
   instrumenta Playwright. Se acepta como deuda (ver `docs/estado.md`); el oráculo de los
   componentes es el journey, no la línea cubierta.
 
+## Verificación independiente (ronda 2, 2026-12-05)
+
+Corrida con `./scripts/verify CARD-0002-tabs-and-splits --model deepseek/deepseek-v4.1-flash`
+sobre `38753aa`. Veredicto: **rechazar**. Evidencia en
+`artifacts/verify/CARD-0002-tabs-and-splits-38753aa*.json`.
+
+**El gate determinista estaba verde y no vio nada de esto**: `check --full` pasó con 28 tests,
+7 journeys, cobertura parseable y `operated=100.0`. El defecto lo encontró el verificador
+**operando la app**.
+
+### D2 — Las pestañas no crean sesión propia (AC-2, AC-3, AC-5)
+
+**Síntoma operado:** abrir la app con `VITE_IPC=fake`, escribir `echo hola`, pulsar «New tab».
+Con dos pestañas visibles hay **un solo** `textbox` y **un solo** `.terminal-pane` montado, y
+la pestaña 2 arranca mostrando la salida de la 1. Escribir `echo dos` en la «nueva» hace que
+`dos` aparezca también al volver a la pestaña 1: `hola` y `dos` conviven en ambas.
+
+**Causa:** `src/features/workspace/WorkspaceView.tsx:170` renderiza `tab.tree` (solo la
+pestaña activa) en la misma posición del árbol React. Al cambiar de pestaña, el
+`<TerminalView>` se **reutiliza** (mismo tipo, misma posición) y `sessionKey` es `0` para todo
+pane (`WorkspaceView.tsx:92`; el mapa `sessionKeys` de `:29` solo hace `set(pane, 0)` en `:78`
+y nunca incrementa). El efecto `[ipc, sessionKey]` de `TerminalView.tsx:135` no vuelve a hacer
+`spawn`, así que la sesión PTY es una sola y compartida. No hay `key` por pestaña/pane.
+Al cerrar una pestaña tampoco se llama `terminal_close`, porque la sesión compartida sigue
+montada.
+
+**Efecto colateral:** abrir una pestaña después de tener splits **colapsa** el pane a uno
+solo (el estado de los otros se pierde de la vista).
+
+### D3 — El journey de tabs estaba derivado de la implementación (JOURNEYS.md §9)
+
+`tests/journeys/tabs.spec.ts:23-31`:
+
+- no exige que existan **dos** inputs (`toHaveCount(2)`), así que pasa con uno solo;
+- escribe en `inputs.first()`, es decir en la pestaña 1, no en la nueva;
+- la aserción `.not.toContain("\ndos\n")` de `:29` es **vacua**: en ese punto `dos` todavía no
+  se escribió.
+
+Resultado: el journey pasa sobre el producto roto. Esto es el oráculo circular que
+`JOURNEYS.md` §9 prohíbe: el test se escribió leyendo el código en vez del criterio.
+
+### D4 — AC-6 cuenta pestañas como si fueran sesiones
+
+Con el defecto, 12 «sesiones» son 12 panes y **1** sesión real. Además el error
+`too_many_sessions` se setea en la UI (`WorkspaceView.tsx:50`), no viene del núcleo
+(`TooManySessions`) como pide el alcance.
+
+### D5 — AC-7 no verificable en esta ronda
+
+Requiere build release, display y medición de PSS (`docs/memory.md`). Y con el defecto, «6
+terminales» abiertas como pestañas mediría **1** sesión: la evidencia anterior de AC-7 no
+puede darse por buena hasta que el defecto esté corregido. **Hay que re-medir.**
+
+### Conformes (verificados operando)
+
+- **AC-1** (unit, 22 tests): invariantes de ≥1 pestaña y un solo foco. OK.
+- **AC-4 y AC-8** (splits): operé split right/down, panes independientes (`echo` en uno no
+  aparece en el otro), y el separador mueve la proporción real (`aria-valuenow` 50→55) con
+  límites 20/80. OK, salvo el colapso al abrir pestaña (D2).
+
 ## Estado
 
 - **Hecho:** modelo puro de pestañas/panes/splits (`features/workspace/model.ts`) con
   validación de invariantes; `WorkspaceView` (barra de pestañas, crear/cerrar/cambiar, split
   horizontal/vertical, error de límite de sesiones); `PaneTree` con separadores arrastrables y
-  por teclado, con ruta por split; `TerminalView` reutilizable por pane (una sesión por pane,
-  conserva el separador de altura por pane de CARD-0001); i18n en ambas locales; journeys de
-  pestañas y splits.
-- **Falta:** verificación independiente (ronda 1 de esta slice) antes de mergear. Deuda
-  declarada: cobertura del diff estructural (React no instrumentado por V8).
-- **Próximo paso:** entregar a verificación; no cerrar desde el worker.
+  por teclado, con ruta por split; `TerminalView` reutilizable por pane; i18n en ambas locales;
+  journeys de pestañas y splits.
+- **Falta:** corregir D2 (una sesión por pestaña), reescribir el journey de AC-2/AC-3/AC-5
+  desde el criterio (D3), verificar AC-6 contra el error del núcleo (D4) y **re-medir AC-7**
+  (D5). Después, ronda 3 de verificación.
+- **Próximo paso:** ver el runbook de reparación al final de este documento. No volver a `qa`
+  hasta que el journey nuevo falle con el código actual (mutación) y pase con el fix.
 - **Archivos tocados:** `src/features/workspace/{model.ts,model.test.ts,PaneTree.tsx,WorkspaceView.tsx,workspace.css}`,
-  `src/features/terminal/{TerminalView.tsx,-TerminalPane.tsx}`, `src/app/App.tsx`,
+  `src/features/terminal/{TerminalView.tsx,TerminalPane.tsx}`, `src/app/App.tsx`,
   `src/main.tsx`, `src/i18n/locales/{en,es}.json`, `tests/journeys/{tabs,splits}.spec.ts`,
   `tests/selectors/workspace.ts`.
-- **Preguntas abiertas:** ninguna bloqueante.
-- **Archivos tocados:** ninguno.
-- **Preguntas abiertas:** el arrastre para reordenar es deuda o criterio; hoy queda fuera de
-  alcance y se decide en `wip`.
+- **Preguntas abiertas:** el arrastre para reordenar pestañas es deuda o criterio; hoy queda
+  fuera de alcance.
+
+## Runbook de reparación (para el agente de warpy)
+
+Orden obligatorio: **primero el journey, después el fix.** Al revés se escribe el test contra
+la propia implementación, que es exactamente D3.
+
+1. **Reproducir el defecto a mano** antes de tocar nada. `VITE_IPC=fake`, `echo hola`, «New
+   tab», y confirmar con los ojos que hay un solo textbox. Sin esto no sabés si arreglaste D2
+   o algo más.
+2. **Endurecer el journey** (`tests/journeys/tabs.spec.ts`). Debe exigir:
+   - `await expect(ui.inputs).toHaveCount(2)` tras abrir la segunda pestaña;
+   - escribir en `ui.inputs.nth(1)`, no en `.first()`;
+   - que `dos` aparezca en `inputs.nth(1)` **y no** en `inputs.nth(0)`;
+   - para AC-3: alternar y afirmar que `hola` sigue en la 1.ª y `dos` en la 2.ª;
+   - para AC-5: cerrar la 2.ª y afirmar que la 1.ª **sigue respondiendo** a un `echo nuevo`
+     (no solo que el panel se ve).
+3. **Confirmar que el journey nuevo FALLA con el código actual.** Ese es el gate de verdad: un
+   journey que no puede fallar no prueba nada. Guardar la salida como evidencia (es la mutación
+   de D3).
+4. **Aplicar el fix.** Mínimo, por orden de necesidad:
+   - **`key` por pestaña y pane**: envolver el `renderLeaf` en un contenedor con
+     `key={`${tab.id}:${pane}`}` para que React desmonte/monte el `TerminalView` al cambiar de
+     pestaña. El `id` de pane es único global (`nextId("pane")` con contador de módulo), así que
+     alcanza. Sin esto, el componente se reutiliza pase lo que pase.
+   - **`sessionKey` real**: incrementar `sessionKeys` cuando se crea un pane, en vez del
+     `set(pane, 0)` de `WorkspaceView.tsx:78`. Hace explícito el remount y sirve si más adelante
+     querés recrear una sesión sin cambiar de pane.
+   - **`terminal_close` al cerrar pestaña**: verificar que cerrar pestaña libera su sesión y no
+     la de las demás (AC-5).
+5. **Correr `./scripts/check --full`** y confirmar los journeys nuevos en verde.
+6. **Re-medir AC-7** con release + compositing off según `docs/memory.md`. Con el fix, «6
+   terminales» son 6 sesiones reales; la cifra anterior no aplica.
+7. **Volver a verificar:**
+   ```sh
+   ./scripts/verify CARD-0002-tabs-and-splits --model <otro modelo>
+   ```
+   Solo pasar a `qa` si sale `0` (mergear) o `2` (revisar).
+8. **No mergear con el veredicto en `rechazar`. No usar `--force`.**
+
+Regla que esta ronda deja: un journey que se escribe leyendo el componente valida el bug. Se
+escribe leyendo el criterio de aceptación.
 
 ## Estimación
 
