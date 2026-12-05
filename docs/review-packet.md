@@ -316,3 +316,77 @@ Decidido por el humano:
 Con esto, todos los criterios de CARD-0001 quedan conformes y la ronda 2 se cierra.
 
 
+
+---
+
+# CARD-0002 — Ronda 1 de verificación
+
+> Verificación independiente sobre `slice/CARD-0002-panes-tabs` (PR #3 → `develop`).
+> Checkout limpio de la rama; el autor no se autoverifica.
+
+## Entrada
+
+- Tip verificado: `23d7c62` (fix del hallazgo D1) · Fecha: 2026-11-29 ·
+  Verificador: contexto independiente (checkout limpio de la rama).
+- `git status --porcelain` vacío: sí (solo `.commandcode/taste/` no versionado).
+- Toolchain: rustc 1.99.1 · node 24 · `libwebkit2gtk-4.1-0` 2.52.6.
+
+## Gates
+
+| Gate | Comando | Resultado |
+| --- | --- | --- |
+| rápido | `./scripts/check` | **OK** |
+| completo | `./scripts/check --full` | **OK** (28 tests + 7 journeys) |
+| CI del PR | `gh pr checks 3` | `check` **pass**; `journeys` **pass** por `workflow_dispatch` (ver hallazgo de CI) |
+
+## Mutaciones
+
+| Mutación | Esperado | Obtenido |
+| --- | --- | --- |
+| `addTab` no activa / `canCloseTab` siempre true | rojo (AC-1) | **rojo** |
+| límite de sesiones desactivado en `WorkspaceView` | rojo (AC-6) | **rojo** |
+| panes comparten sesión / heredan salida | rojo (AC-4/AC-2) | **rojo** |
+| contador local del separador (D1) | rojo (AC-8) | **rojo** — `Expected "20", Received "0"` |
+
+## Defectos
+
+### D1 — AC-8: el `aria-valuenow` del separador no reflejaba el producto
+
+- Archivo: `src/features/workspace/PaneTree.tsx` (`SplitHandle`).
+- El handle llevaba `useState(50)` acotado 0–100, desacoplado de la proporción real del modelo
+  (0.2–0.8): tras arrastrar nunca se actualizaba, al bajar con teclado seguía hacia 0 aunque el
+  split se detenía en 0.2, y un split con ratio ≠ 0.5 reportaba 50. El journey original solo
+  exigía `aria-valuenow != "50"`, que validaba el contador local en vez del producto.
+- **Corregido** en `23d7c62`: el handle recibe `ratio` del modelo como única fuente; los
+  límites se derivan de `MIN_SPLIT_RATIO`. Journey endurecido a valores exactos y **mutación
+  confirmada** (mata con el contador local).
+
+## Hallazgo de proceso (CI)
+
+`journeys` es opt-in en PR (etiqueta `journeys`, `workflow_dispatch` o push). Sin eso, un PR
+puede mergearse con journeys sin correr. No es defecto de la slice; se registra para decidir
+si `journeys` pasa a obligatorio en PR o se exige por protección de rama.
+
+## Cobertura
+
+- Modelo (`model.ts`): **100 % líneas / 91 % ramas**.
+- Diff con V8: ~9 %. `TerminalView`/`PaneTree`/`WorkspaceView` (React) no se instrumentan en
+  Vitest; su oráculo es el journey. **Deuda estructural** aceptada (CARD-0001) — no es una
+  regresión nueva de esta slice.
+
+## Operación del producto
+
+- Journeys ejecutados (tabs, splits) y AC-7 medido en release con compositing off:
+  1 terminal 161.8 MB, 6 terminales llenas 187–188 MB, marginal ~5 MB.
+- Exploratoria: cerrar última pestaña (bloqueado), 12 pestañas y la 13 (rechazada), split +
+  cierre de pane, viewport angosto, cambio de idioma y recarga — sin defectos nuevos.
+
+## Decisión
+
+- [ ] Mergear (carril auto)
+- [x] **Revisar** dos puntos de proceso antes de mergear: (1) `journeys` opt-in en CI, (2)
+      cobertura del diff estructural como deuda declarada. La funcionalidad está conforme.
+- [ ] Rechazar
+- [ ] Aprobar release / operación irreversible
+
+Firma: verificador independiente · 2026-11-29 · tip `23d7c62`

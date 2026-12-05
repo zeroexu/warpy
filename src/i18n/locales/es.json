@@ -11,7 +11,8 @@
     "tagline": "Terminal local-first para CLIs de agentes",
     "panel": {
       "explorer": "Explorador",
-      "terminal": "Terminal 1"
+      "terminal": "Terminal 1",
+      "terminalN": "Terminal {{index}}"
     },
     "welcome": {
       "title": "Tu terminal, sin telemetría",
@@ -23,6 +24,11 @@
     "status": {
       "ready": "Listo",
       "memoryBudget": "Presupuesto de memoria: ≤ 180 MB idle"
+    },
+    "tabs": {
+      "label": "Pestañas de terminal",
+      "new": "Nueva pestaña",
+      "close": "Cerrar pestaña"
     }
   },
   "terminal": {
@@ -43,6 +49,14 @@
       "waiting_input": "Esperando entrada",
       "done": "Terminado",
       "error": "Error"
+    },
+    "split": {
+      "label": "Separador de paneles",
+      "horizontal": "Dividir a la derecha",
+      "vertical": "Dividir abajo"
+    },
+    "errors": {
+      "tooManySessions": "Alcanzaste el máximo de {{max}} sesiones"
     }
   },
   "menu": {

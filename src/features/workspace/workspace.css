@@ -1,0 +1,119 @@
+.workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.workspace-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.workspace-error {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-surface-raised);
+  color: var(--color-danger);
+  font-size: var(--font-sm);
+}
+
+.app-tabs-spacer {
+  flex: 1;
+}
+
+.app-tab {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.app-tab-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--space-8);
+  min-height: var(--space-8);
+  border: var(--border-hairline) solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  font-family: inherit;
+  font-size: var(--font-md);
+}
+
+.app-tab-action:disabled {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.app-tab-action:focus-visible,
+.app-tab:focus-visible {
+  outline: var(--border-thick) solid var(--color-focus);
+  outline-offset: var(--border-thick);
+}
+
+.pane-tree {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane-tree-row {
+  flex-direction: row;
+}
+
+.pane-tree-column {
+  flex-direction: column;
+}
+
+.pane-tree-first {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 0 0 auto;
+}
+
+.pane-tree-second {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane-tree-leaf {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.pane-split-handle {
+  flex: 0 0 auto;
+  background: var(--color-border);
+}
+
+.pane-split-handle-row {
+  width: var(--space-1);
+  cursor: col-resize;
+}
+
+.pane-split-handle-column {
+  height: var(--space-1);
+  cursor: row-resize;
+}
+
+.pane-split-handle:focus-visible {
+  outline: var(--border-thick) solid var(--color-focus);
+  outline-offset: 0;
+}
+
+.terminal-pane[data-focused] .terminal-toolbar {
+  border-bottom-color: var(--color-focus);
+}
