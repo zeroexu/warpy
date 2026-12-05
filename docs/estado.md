@@ -20,23 +20,34 @@
 
 ## En curso
 
-- Nada en vuelo. **CARD-0001** (panel de terminal con PTY real) **cerrada como `done`** y
-  mergeada a `develop` (2026-11-29, `7df9fba`). Ronda 2 conforme: gates y CI verdes, D1/D2/D3
-  mueren, AC-1..AC-4 operados, AC-5 con compositing off (`ADR-0003`, mediana 159.0 MB).
-- **CARD-0002** (pestañas y splits) **aprobada** (2026-11-29): `Slice: todo · Aprobada: sí`,
-  tarjeta `docs/cards/CARD-0002-tabs-and-splits.md`. Sin rama todavía.
+- **CARD-0001** (panel de terminal con PTY real) **`done`**, mergeada a `develop`
+  (2026-11-29, `7df9fba`). Ronda 2 conforme: D1/D2/D3 mueren, AC-1..AC-4 operados, AC-5 con
+  compositing off (`ADR-0003`, 159.0 MB).
+- **CARD-0002** (pestañas y splits) **en `qa`**, rama `slice/CARD-0002-panes-tabs`, PR #3
+  abierto y `MERGEABLE`. Implementada y verificada; **falta la decisión del humano**.
+  - Tip: `17ba8d8`. `check --full` verde (28 tests + 7 journeys); CI `check` y `journeys`
+    verdes (journeys forzados por `workflow_dispatch`).
+  - Verificación independiente (ronda 1) encontró **D1** (el `aria-valuenow` del separador
+    llevaba un contador local desacoplado del modelo); **corregido** en `23d7c62` con journey
+    endurecido y mutación confirmada.
+  - Paquete: `docs/review-packet.md` § «CARD-0002 — Ronda 1».
+  - Único archivo sin trackear: `.commandcode/taste/` (local, no versionado).
 
 ## Próximo paso
 
-- Abrir `slice/CARD-0002-panes-tabs` desde `develop` (ya con el intake mergeado) e implementar
-  los 8 AC de la tarjeta: modelo de panes, crear/cambiar/cerrar pestaña, splits, límite de 12,
-  PSS de 6 pestañas ≤ 400 MB y ≤ 30 MB marginal, resize por pane.
+- **Decidir (humano) los dos puntos de proceso** del paquete de CARD-0002 antes de mergear:
+  1. **CI**: `journeys` es opt-in en PR (etiqueta `journeys`, `workflow_dispatch` o push). Un
+     PR puede mergearse con journeys sin correr. ¿Hacerlo obligatorio en todo PR o exigirlo
+     por protección de rama?
+  2. **Cobertura del diff** (~9 %, React no instrumentado por V8): aceptar como deuda (igual
+     que CARD-0001) o pedir tests de componente.
+- Si se decide mergear: squash de PR #3 a `develop`, tarjeta a `done`, actualizar `lanes.md`
+  (2 slices verdes en la categoría "terminal PTY") y este archivo.
+- Después: intake de **CARD-0003** (bloques de comando / OSC 133).
 - Deudas declaradas, no bloquean:
-  - Deuda de **cobertura del diff** de CARD-0001 (~3.4 %), aceptada por el humano el
-    2026-11-29; atacar en una slice de testing (tests de `TerminalPane` e IPC).
+  - Cobertura del diff estructural en UI React (CARD-0001 y CARD-0002); atacar en una slice de
+    testing (component tests + journey instrumentation).
   - Journey del binario nativo (Tauri WebDriver) — slice de infraestructura de test.
-- AC-7 de CARD-0002 es la medición de 6 pestañas pendiente de `docs/memory.md`; se hace en esa
-  slice.
 
 ## Definición de hecho
 
@@ -49,7 +60,8 @@ explícitamente y se registra como deuda con dueño.
 ## Pendiente / fuera de alcance
 
 - Journey del binario nativo (Tauri WebDriver) — deuda de infraestructura de test.
-- Escenarios de memoria de 6 pestañas y salida grande (CARD-0002+).
+- Escenario de salida grande (10 MB) medido cualitativamente en CARD-0001; falta medirlo de
+  forma numérica como escenario de `docs/memory.md`.
 - Cobertura Rust (`cargo llvm-cov`).
 - Firma y empaquetado (`.deb`, AppImage) — fase de distribución.
 
@@ -63,6 +75,10 @@ explícitamente y se registra como deuda con dueño.
   determinante es el **compositing**: con compositing on **182.3 MB** (`:0`) / ~198.6 MB
   (`Xephyr`) → no cumple; con `WEBKIT_DISABLE_COMPOSITING_MODE=1` **~156–157 MB** → cumple.
   El delta está en `WebKitWebProcess`. No lo explica la versión de WebKit.
+- 2026-11-29, CARD-0002 (pestañas/splits) en release con compositing off, 3 corridas:
+  **1 terminal idle 161.8 MB** · **6 terminales con scrollback lleno (2.100 líneas c/u)
+  187.2–188.1 MB** · **costo marginal ~5.1–5.2 MB por terminal**. Presupuesto de `ADR/0002`:
+  ≤ 400 MB y ≤ 30 MB marginal → cumple con margen.
 - Detalle y desglose: `docs/memory.md`.
 
 ## Entorno
