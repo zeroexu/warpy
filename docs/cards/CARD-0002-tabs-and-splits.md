@@ -122,6 +122,22 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
     splits anidados movía el equivocado. Ahora recibe una **ruta** (`SplitPath`). Cubierto por
     test y por el journey de separador.
 
+## Verificación independiente (ronda 1, 2026-11-29)
+
+El verificador (contexto independiente, checkout limpio de la rama) encontró un defecto real
+en la superficie de AC-8:
+
+- **D1 — el `aria-valuenow` del separador no reflejaba el producto.** `SplitHandle` llevaba
+  un contador local (`useState(50)`, acotado 0–100) desacoplado de la proporción real del
+  modelo (acotada 0.2–0.8): tras arrastrar nunca se actualizaba, al bajar con teclado seguía
+  hacia 0 aunque el split se detenía en 0.2, y un split con ratio ≠ 0.5 reportaba 50. El
+  journey original solo exigía `aria-valuenow != "50"`, que validaba el contador local en vez
+  del producto.
+- **Fix:** el handle toma `ratio` del modelo como única fuente; `aria-valuemin/max/now` se
+  derivan de `MIN_SPLIT_RATIO` y de la proporción real. **Journey endurecido** a valores
+  exactos (50 → 60 tras dos pasos, tope 80 tras ocho) y **mutación confirmada**: con el
+  contador local el journey muere (`Expected "20", Received "0"`).
+
 ## Cobertura
 
 - Modelo (`model.ts`), donde vive la lógica de AC-1/AC-6: **100 % líneas / 91 % ramas**.

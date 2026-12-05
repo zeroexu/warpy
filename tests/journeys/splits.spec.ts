@@ -64,14 +64,25 @@ test("AC-8: arrastrar el separador cambia la proporción del pane", async ({ pag
   const handle = ui.splitHandles.first();
   const before = await ui.panels.first().boundingBox();
 
+  // Un split nace al 50 %: el handle lo reporta y los límites son los del modelo (20/80).
+  await expect(handle).toHaveAttribute("aria-valuenow", "50");
+  await expect(handle).toHaveAttribute("aria-valuemin", "20");
+  await expect(handle).toHaveAttribute("aria-valuemax", "80");
+
   await handle.focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
+
+  // El valor ahora refleja la proporción real del modelo (50 + 2*5 = 60), no un contador local.
+  await expect(handle).toHaveAttribute("aria-valuenow", "60");
 
   await expect
     .poll(async () => (await ui.panels.first().boundingBox())?.width ?? 0)
     .toBeGreaterThan(before?.width ?? 0);
 
-  // El separador reporta la nueva proporción a lectores de pantalla.
-  await expect(handle).not.toHaveAttribute("aria-valuenow", "50");
+  // Acotado por el modelo: 8 pasos más no pasan del 80 %, aunque un contador local llegaría al 100.
+  for (let step = 0; step < 8; step += 1) {
+    await page.keyboard.press("ArrowRight");
+  }
+  await expect(handle).toHaveAttribute("aria-valuenow", "80");
 });

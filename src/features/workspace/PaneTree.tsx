@@ -1,7 +1,7 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import type { PaneNode, PaneId, SplitPath } from "./model";
+import { MIN_SPLIT_RATIO, type PaneNode, type PaneId, type SplitPath } from "./model";
 
 const RESIZE_STEP = 0.05;
 
@@ -38,6 +38,7 @@ export function PaneTree({ node, focused, path, onFocusPane, onResize, renderLea
       </div>
       <SplitHandle
         orientation={orientation}
+        ratio={ratio}
         onResize={(delta) => onResize(path, delta)}
       />
       <div className="pane-tree-second">
@@ -56,12 +57,13 @@ export function PaneTree({ node, focused, path, onFocusPane, onResize, renderLea
 
 interface SplitHandleProps {
   orientation: "row" | "column";
+  /** Proporción real del modelo; el handle es solo una vista de ella. */
+  ratio: number;
   onResize: (delta: number) => void;
 }
 
-function SplitHandle({ orientation, onResize }: SplitHandleProps) {
+function SplitHandle({ orientation, ratio, onResize }: SplitHandleProps) {
   const { t } = useTranslation();
-  const [value, setValue] = useState(50);
   const drag = useRef<{ start: number; size: number } | null>(null);
 
   const onPointerDown = useCallback(
@@ -98,12 +100,10 @@ function SplitHandle({ orientation, onResize }: SplitHandleProps) {
     if (event.key === decrease) {
       event.preventDefault();
       onResize(-RESIZE_STEP);
-      setValue((v) => Math.max(0, v - RESIZE_STEP * 100));
     }
     if (event.key === increase) {
       event.preventDefault();
       onResize(RESIZE_STEP);
-      setValue((v) => Math.min(100, v + RESIZE_STEP * 100));
     }
   };
 
@@ -113,9 +113,9 @@ function SplitHandle({ orientation, onResize }: SplitHandleProps) {
       tabIndex={0}
       aria-orientation={orientation === "row" ? "vertical" : "horizontal"}
       aria-label={t("terminal.split.label")}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(value)}
+      aria-valuemin={Math.round(MIN_SPLIT_RATIO * 100)}
+      aria-valuemax={Math.round((1 - MIN_SPLIT_RATIO) * 100)}
+      aria-valuenow={Math.round(ratio * 100)}
       className={`pane-split-handle pane-split-handle-${orientation}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
