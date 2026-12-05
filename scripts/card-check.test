@@ -1,0 +1,163 @@
+#!/usr/bin/env sh
+# Prueba el validador de tarjetas. Contrato: QUALITY.md §1 y ADR-0001 (test del gate).
+# Un gate sin prueba es una sugerencia: esto verifica que card-check falla cuando debe.
+#
+#   scripts/card-check.test
+#
+# Sale 0 si el validador distingue tarjeta buena de rota; 1 si no.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+# En la fábrica el archivo es card-check.sh; copiado a un proyecto, scripts/card-check.
+if [ -x "$here/card-check" ]; then
+  check="$here/card-check"
+else
+  check="$here/card-check.sh"
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+fail=0
+
+expect() {
+  want=$1
+  file=$2
+  label=$3
+  "$check" "$file" >/dev/null 2>&1
+  got=$?
+  if [ "$got" -ne "$want" ]; then
+    printf 'FALLO: %s (esperado exit %s, obtuvo %s)\n' "$label" "$want" "$got" >&2
+    fail=1
+  else
+    printf 'ok: %s\n' "$label"
+  fi
+}
+
+cat >"$tmp/good.md" <<'EOF'
+# CARD-0001: buena
+
+> **Slice:** todo · **Aprobada:** sí · **Rama:** slice/CARD-0001-buena
+
+## Criterios de aceptación
+
+- [ ] AC-1 (nivel: journey · oráculo: estado) al guardar, la fila aparece en la lista
+- [ ] AC-2 (nivel: unit · oráculo: invariante) el total suma las líneas
+
+## Journeys
+
+- AC-1 → `tests/journeys/tasks.spec.ts` — afirma: la fila visible
+EOF
+
+cat >"$tmp/no-level.md" <<'EOF'
+# CARD-0002: sin nivel
+
+> **Slice:** todo · **Aprobada:** no · **Rama:** —
+
+## Criterios de aceptación
+
+- [ ] AC-1 (oráculo: estado) al guardar, la fila aparece
+
+## Journeys
+
+- AC-1 → x
+EOF
+
+cat >"$tmp/bad-level.md" <<'EOF'
+# CARD-0003: nivel inválido
+
+> **Slice:** todo · **Aprobada:** no · **Rama:** —
+
+## Criterios de aceptación
+
+- [ ] AC-1 (nivel: e2e · oráculo: estado) al guardar, la fila aparece
+
+## Journeys
+
+- AC-1 → x
+EOF
+
+cat >"$tmp/no-journeys.md" <<'EOF'
+# CARD-0004: sin sección Journeys
+
+> **Slice:** todo · **Aprobada:** no · **Rama:** —
+
+## Criterios de aceptación
+
+- [ ] AC-1 (nivel: journey · oráculo: estado) al guardar, la fila aparece
+EOF
+
+cat >"$tmp/journey-undeclared.md" <<'EOF'
+# CARD-0005: journey sin entrada
+
+> **Slice:** todo · **Aprobada:** no · **Rama:** —
+
+## Criterios de aceptación
+
+- [ ] AC-1 (nivel: journey · oráculo: estado) al guardar, la fila aparece
+
+## Journeys
+EOF
+
+cat >"$tmp/approved-empty.md" <<'EOF'
+# CARD-0006: aprobada sin criterios
+
+> **Slice:** todo · **Aprobada:** sí · **Rama:** —
+
+## Criterios de aceptación
+
+## Journeys
+EOF
+
+cat >"$tmp/placeholder.md" <<'EOF'
+# CARD-0007: template sin completar
+
+> **Slice:** propuesta · **Aprobada:** no · **Rama:** —
+
+## Criterios de aceptación
+
+- [ ] AC-1 (nivel: <unit|render|contract|journey> · oráculo: <estado|invariante|visual>) x
+
+## Journeys
+EOF
+
+cat >"$tmp/o4-only.md" <<'EOF'
+# CARD-0008: solo juicio
+
+> **Slice:** todo · **Aprobada:** no · **Rama:** —
+
+## Criterios de aceptación
+
+- [ ] AC-1 (nivel: unit · oráculo: juicio) se ve razonable
+
+## Journeys
+EOF
+
+cat >"$tmp/manual-metric.md" <<'EOF'
+# CARD-0009: criterio manual con métrica
+
+> **Slice:** todo · **Aprobada:** no · **Rama:** —
+
+## Criterios de aceptación
+
+- [ ] AC-1 (nivel: manual · oráculo: métrica) el PSS del árbol es ≤ 180 MB (docs/memory.md)
+
+## Journeys
+EOF
+
+expect 0 "$tmp/good.md" 'tarjeta buena pasa'
+expect 1 "$tmp/no-level.md" 'criterio sin nivel falla'
+expect 1 "$tmp/bad-level.md" 'nivel fuera del enum falla'
+expect 1 "$tmp/no-journeys.md" 'falta ## Journeys falla'
+expect 1 "$tmp/journey-undeclared.md" 'criterio journey sin entrada falla'
+expect 1 "$tmp/approved-empty.md" 'Aprobada: sí sin criterios válidos falla'
+expect 1 "$tmp/placeholder.md" 'template sin completar falla'
+expect 1 "$tmp/o4-only.md" 'oráculo de juicio (O4) falla (JOURNEYS.md §2)'
+expect 0 "$tmp/manual-metric.md" 'nivel manual con oráculo métrica pasa (JOURNEYS.md §1)'
+
+if [ "$fail" -ne 0 ]; then
+  printf '\ncard-check.test: FALLÓ\n' >&2
+  exit 1
+fi
+
+printf '\ncard-check.test: OK\n'
+exit 0

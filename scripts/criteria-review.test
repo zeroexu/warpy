@@ -1,0 +1,129 @@
+#!/usr/bin/env sh
+# Prueba el juicio advisory de criterios (B1). Contrato: docs/propuestas/0001 y QUALITY.md §6.
+# Un revisor que nunca encuentra nada es un sello de goma: esto prueba que distingue
+# "sin hallazgos" de "con hallazgos", "no respondió" y "fuera de formato", sin gastar tokens.
+#
+#   scripts/criteria-review.test
+#
+# Sale 0 si el revisor interpreta bien cada respuesta; 1 si no.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+if [ -x "$here/criteria-review" ]; then
+  review="$here/criteria-review"
+else
+  review="$here/criteria-review.sh"
+fi
+
+if [ ! -f "$review" ]; then
+  printf 'criteria-review.test: no encuentro el revisor junto a %s\n' "$0" >&2
+  exit 1
+fi
+
+fail=0
+
+note_fail() {
+  printf 'FALLO: %s\n' "$1" >&2
+  fail=1
+}
+
+note_ok() {
+  printf 'ok: %s\n' "$1"
+}
+
+scratch=$(mktemp -d)
+root="$scratch/proj"
+
+setup() {
+  rm -rf "$root" "$scratch/runner" "$scratch/check"
+  mkdir -p "$root/docs/cards"
+  printf '# CARD-0001: prueba\n\n## Criterios de aceptación\n- [ ] AC-1 (nivel: unit · oráculo: estado) algo\n\n## Journeys\n- ninguno\n' \
+    >"$root/docs/cards/CARD-0001.md"
+  # Validador de estructura: verde por defecto.
+  printf '#!/bin/sh\nexit 0\n' >"$scratch/check"
+  chmod +x "$scratch/check"
+}
+
+# Runner falso: imprime exactamente lo que diga $REPLY, y sale con $REPLY_RC (0 por defecto).
+write_runner() {
+  cat >"$scratch/runner" <<'EOF'
+#!/bin/sh
+cat >/dev/null
+[ -n "${REPLY:-}" ] && printf '%s\n' "$REPLY"
+exit "${REPLY_RC:-0}"
+EOF
+  chmod +x "$scratch/runner"
+}
+
+run_case() {
+  label=$1
+  want=$2
+  shift 2
+
+  out=$(cd "$root" && \
+    CRITERIA_RUNNER="$scratch/runner" \
+    CARD_CHECK_CMD="$scratch/check" \
+      "$review" CARD-0001 "$@" 2>&1)
+  got=$?
+
+  if [ "$got" -ne "$want" ]; then
+    note_fail "$label (esperado exit $want, obtuvo $got)"
+    printf '%s\n' "$out" | sed 's/^/    /' >&2
+  else
+    note_ok "$label"
+  fi
+}
+
+# 1. Sin hallazgos, advisory: 0.
+setup; write_runner
+REPLY='SIN-HALLAZGOS' REPLY_RC=0 run_case 'sin hallazgos sale 0' 0
+
+# 2. Sin hallazgos, strict: 0.
+setup; write_runner
+REPLY='SIN-HALLAZGOS' REPLY_RC=0 run_case 'sin hallazgos, strict sale 0' 0 --strict
+
+# 3. Con hallazgos, advisory: sigue 0 (es señal, no gate).
+setup; write_runner
+REPLY='HALLAZGO: AC-1: "algo" no es observable.' REPLY_RC=0 run_case 'hallazgo en advisory sale 0' 0
+
+# 4. Con hallazgos, strict: 1.
+setup; write_runner
+REPLY='HALLAZGO: AC-1: "algo" no es observable.' REPLY_RC=0 run_case 'hallazgo en strict sale 1' 1 --strict
+
+# 5. Varios hallazgos, strict: 1.
+setup; write_runner
+REPLY='HALLAZGO: AC-1: uno.
+HALLAZGO: AC-2: dos.' REPLY_RC=0 run_case 'varios hallazgos, strict sale 1' 1 --strict
+
+# 6. El runner falla: no verificable (3 en strict, 0 en advisory).
+setup; write_runner
+REPLY='' REPLY_RC=1 run_case 'runner que falla, strict es no verificable' 3 --strict
+
+# 7. El runner no devuelve nada: no revisado, no aprobado.
+setup; write_runner
+REPLY='' REPLY_RC=0 run_case 'respuesta vacía, strict es no verificable' 3 --strict
+
+# 8. Respuesta fuera de formato: no se interpreta como verde.
+setup; write_runner
+REPLY='Me parece que está todo bien, che.' REPLY_RC=0 run_case 'fuera de formato, strict es no verificable' 3 --strict
+
+# 9. Estructura rota: no gasta tokens en juicio.
+setup
+printf '#!/bin/sh\necho "docs/cards/CARD-0001.md:3: falta nivel" >&2\nexit 1\n' >"$scratch/check"
+chmod +x "$scratch/check"
+write_runner
+REPLY='SIN-HALLAZGOS' REPLY_RC=0 run_case 'estructura rota no pide juicio' 1 --strict
+
+# 10. --dry-run no llama al modelo.
+setup; write_runner
+REPLY='HALLAZGO: AC-1: x.' REPLY_RC=0 run_case 'dry-run sale 0 sin llamar al modelo' 0 --strict --dry-run
+
+rm -rf "$scratch"
+
+if [ "$fail" -ne 0 ]; then
+  printf '\ncriteria-review.test: FALLÓ\n' >&2
+  exit 1
+fi
+
+printf '\ncriteria-review.test: OK\n'
+exit 0

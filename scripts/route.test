@@ -1,0 +1,174 @@
+#!/usr/bin/env sh
+# Prueba el ruteo por riesgo. Contrato: FACTORY.md §6 y §6.1.
+# Un ruteo que nunca falla no enruta: esto prueba cada rama con el backend `exec`,
+# sin modelo, sin red y sin tokens.
+#
+#   scripts/route.test
+#
+# Sale 0 si el ruteo distingue carriles y falla cerrado; 1 si no.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+if [ -x "$here/route" ]; then
+  route="$here/route"
+else
+  route="$here/route.py"
+fi
+
+if [ ! -f "$route" ]; then
+  printf 'route.test: no encuentro el ruteo junto a %s\n' "$0" >&2
+  exit 1
+fi
+
+python=${ROUTE_PYTHON:-python3}
+fail=0
+
+note_fail() {
+  printf 'FALLO: %s\n' "$1" >&2
+  fail=1
+}
+
+note_ok() {
+  printf 'ok: %s\n' "$1"
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT INT TERM
+
+# Backend falso: responde con lo que digan RISK y CATEGORY del entorno.
+cat >"$scratch/backend.py" <<'PY'
+import json, os, sys
+payload = json.load(sys.stdin)
+assert "state" in payload and "questions" in payload, "payload incompleto"
+if os.environ.get("BROKEN"):
+    print("no soy json", file=sys.stdout)
+    sys.exit(0)
+print(json.dumps({
+    "answers": {
+        "riesgo": {"type": "noul", "noul": float(os.environ.get("RISK", "0.1"))},
+        "categoria": {"type": "choice", "choice": os.environ.get("CATEGORY", "documentacion")},
+    }
+}))
+PY
+
+# Registro de carriles de prueba: una categoría en auto, otra en muestreo.
+cat >"$scratch/lanes.md" <<'MD'
+## Tablero
+
+| Categoría | Superficie | Escalón | Slices verdes | Escapes | Último cambio | Nota |
+| --- | --- | --- | --- | --- | --- | --- |
+| documentacion | docs | auto | 7 | 0 | 2026-12-01 | madura |
+| correccion | codigo | muestreo | 3 | 0 | 2026-12-01 | en muestreo |
+| verificacion | scripts | humano | 0 | 0 | 2026-12-01 | nueva |
+MD
+
+run_case() {
+  label=$1
+  want_exit=$2
+  want_lane=$3
+  shift 3
+
+  out=$(cd "$scratch" && \
+    ROUTE_BACKEND=exec \
+    ROUTE_EXEC="$python $scratch/backend.py" \
+    ROUTE_LANES="$scratch/lanes.md" \
+      "$python" "$route" --text "cambio de prueba" --json "$@" 2>&1)
+  got=$?
+
+  lane=""
+  if [ -n "$out" ]; then
+    lane=$(printf '%s' "$out" | "$python" -c 'import json,sys
+try:
+    print(json.load(sys.stdin).get("lane",""))
+except Exception:
+    print("")' 2>/dev/null)
+  fi
+
+  if [ "$got" -ne "$want_exit" ] || [ "$lane" != "$want_lane" ]; then
+    note_fail "$label (esperado exit $want_exit carril '$want_lane', obtuvo exit $got carril '$lane')"
+    printf '%s\n' "$out" | sed 's/^/    /' >&2
+  else
+    note_ok "$label"
+  fi
+}
+
+# 1. Riesgo alto: escala a humano y sale 0 (advisory).
+RISK=0.93 CATEGORY=documentacion run_case 'riesgo alto escala a humano' 0 humano
+
+# 2. Riesgo bajo + categoría en auto: carril auto.
+RISK=0.02 CATEGORY=documentacion run_case 'riesgo bajo en categoría auto' 0 auto
+
+# 3. Riesgo bajo + categoría en muestreo: carril muestreo.
+RISK=0.05 CATEGORY=correccion run_case 'riesgo bajo en categoría muestreo' 0 muestreo
+
+# 4. Riesgo bajo + categoría sin historial: arranca en humano (§6.1).
+RISK=0.01 CATEGORY=ui run_case 'categoría sin historial arranca en humano' 0 humano
+
+# 5. Umbral configurable: 0.95 deja pasar un 0.9.
+RISK=0.9 CATEGORY=documentacion run_case 'umbral alto deja pasar' 0 auto --threshold 0.95
+
+# 6. --fail-on-humano sale 1 cuando el carril es humano.
+RISK=0.99 CATEGORY=documentacion run_case 'fail-on-humano sale 1' 1 humano --fail-on-humano
+
+# 7. Backend roto: carril humano y exit 3 (fail-safe, nunca auto).
+BROKEN=1 RISK=0.0 CATEGORY=documentacion run_case 'backend roto falla cerrado' 3 humano
+
+# 8. Backend que no existe: también falla cerrado.
+out=$(cd "$scratch" && ROUTE_BACKEND=noexiste ROUTE_LANES="$scratch/lanes.md" \
+  "$python" "$route" --text x --json 2>&1)
+got=$?
+lane=$(printf '%s' "$out" | "$python" -c 'import json,sys
+try: print(json.load(sys.stdin).get("lane",""))
+except Exception: print("")' 2>/dev/null)
+if [ "$got" -eq 3 ] && [ "$lane" = humano ]; then
+  note_ok 'backend desconocido falla cerrado'
+else
+  note_fail "backend desconocido falla cerrado (exit $got, carril '$lane')"
+fi
+
+# 9. Entrada vacía: no clasifica, sale 3.
+printf '' >"$scratch/empty.txt"
+out=$(cd "$scratch" && ROUTE_BACKEND=exec ROUTE_EXEC="true" ROUTE_LANES="$scratch/lanes.md" \
+  "$python" "$route" --diff "$scratch/empty.txt" --json 2>&1)
+got=$?
+if [ "$got" -eq 3 ]; then
+  note_ok 'entrada vacía sale 3'
+else
+  note_fail "entrada vacía sale 3 (obtuvo $got)"
+fi
+
+# 10. --dry-run no llama al backend.
+out=$(cd "$scratch" && ROUTE_BACKEND=exec ROUTE_EXEC="exit 9" \
+  "$python" "$route" --text x --dry-run 2>&1)
+got=$?
+if [ "$got" -eq 0 ] && printf '%s' "$out" | grep -q '"riesgo"'; then
+  note_ok 'dry-run no llama al backend'
+else
+  note_fail "dry-run no llama al backend (exit $got)"
+fi
+
+# 11. El payload que se manda tiene la forma del wire (state + questions).
+cat >"$scratch/inspect.py" <<'PY'
+import json, sys
+payload = json.load(sys.stdin)
+assert set(payload) == {"state", "questions"}, payload.keys()
+assert payload["state"].get("diff") == "cambio de prueba", payload["state"]
+assert payload["questions"]["riesgo"]["type"] == "noul", payload["questions"]["riesgo"]
+print(json.dumps({"answers": {"riesgo": {"noul": 0.0}, "categoria": {"choice": "documentacion"}}}))
+PY
+out=$(cd "$scratch" && ROUTE_BACKEND=exec ROUTE_EXEC="$python $scratch/inspect.py" \
+  ROUTE_LANES="$scratch/lanes.md" "$python" "$route" --text "cambio de prueba" --json 2>&1)
+got=$?
+if [ "$got" -eq 0 ] && printf '%s' "$out" | grep -q '"lane": "auto"'; then
+  note_ok 'el payload respeta el wire state+questions'
+else
+  note_fail "el payload respeta el wire (exit $got): $out"
+fi
+
+if [ "$fail" -ne 0 ]; then
+  printf '\nroute.test: FALLÓ\n' >&2
+  exit 1
+fi
+
+printf '\nroute.test: OK\n'
+exit 0

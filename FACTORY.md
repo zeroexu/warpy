@@ -35,6 +35,11 @@ botella.
 
 ## 2. El flujo
 
+Este es el flujo **conceptual**: qué etapas existen y qué sale de cada una. No es el ritmo
+diario ni lista comandos: eso es `WORKFLOW.md`, que es el mismo flujo con los pasos
+operativos, los gates y sus códigos de salida. Si los dos parecen distintos, leé cuál manda
+según la pregunta: **qué etapas hay** (acá) o **qué corro ahora** (`WORKFLOW.md`).
+
 ```text
 idea
   → intake / refinamiento

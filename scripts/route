@@ -1,0 +1,378 @@
+#!/usr/bin/env python3
+# Ruteo por riesgo. Contrato: FACTORY.md §6 y §6.1.
+# Copiar a scripts/route y dar permiso de ejecución.
+#
+#   scripts/route --diff <archivo>            clasifica un diff
+#   scripts/route --text "..."                clasifica un texto
+#   scripts/route --card CARD-0001            clasifica la intención de una tarjeta
+#   git diff develop | scripts/route          lee el diff por stdin
+#
+# Qué hace y qué NO hace:
+#
+#   Calcula **un carril sugerido** (auto / muestreo / humano) a partir del riesgo del
+#   cambio, y lo deja auditable junto con la categoría y las probabilidades. NO decide el
+#   merge: eso lo aprueba el humano (FACTORY.md §6, §9.1). NO escribe docs/lanes.md: el
+#   ratchet se edita solo con evidencia (FACTORY.md §6.1).
+#
+# Por qué el riesgo decide el carril y la categoría no:
+#
+#   Medido sobre diffs reales de este repo (ver docs/route.md): la detección de riesgo
+#   (`noul`) dio 0 falsos positivos y 5/6 de detección; la clasificación de categoría
+#   (`choice`) fue el componente menos confiable. Entonces el carril sale del riesgo, y la
+#   categoría se reporta solo para agrupar en lanes.md.
+#
+# Por qué hay un backend y no un modelo fijo:
+#
+#   `laya` y `jev` hablan el mismo protocolo (POST /v1/systemone, el mismo `state` y
+#   `questions`). Cambiar de uno a otro es una variable de entorno, no una reescritura.
+#   `laya` es local y gratis; `jev` corre por `cmd -p` y cuesta ~$0.00002 por llamada.
+#
+# Fail-safe: si el backend no está disponible o no responde, el carril es **humano** y sale
+# 3 (no verificable). Un clasificador caído nunca debe producir un `auto`.
+#
+# Backends (ROUTE_BACKEND):
+#   laya   (default) local. Usa LAYA_URL si está definido (servidor `laya-serve`), o importa
+#          `laya` en este proceso (requiere `pip install laya`).
+#   jev              `cmd -p ... -m typesafe/jev`. Requiere sesión de Command Code.
+#   exec             ROUTE_EXEC recibe el payload por stdin y devuelve la respuesta por
+#                    stdout. Sirve para enchufar otro clasificador y para los tests.
+#
+# Variables:
+#   ROUTE_BACKEND     laya | jev | exec           (default: laya)
+#   ROUTE_THRESHOLD   umbral de riesgo [0..1]     (default: 0.6)
+#   ROUTE_MODEL       checkpoint de laya          (default: multilingual)
+#   ROUTE_LANES       registro de carriles        (default: docs/lanes.md)
+#   LAYA_URL          base de `laya-serve`        (opcional)
+#   LAYA_PYTHON       intérprete con laya         (default: el actual)
+#   ROUTE_EXEC        comando del backend exec    (solo con ROUTE_BACKEND=exec)
+#
+# Salida: 0 clasificado · 3 no verificable (carril humano) · 2 uso inválido.
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import unicodedata
+
+# Preguntas tipadas. El riesgo es `noul` a propósito: midió mejor que `choice` sobre
+# diffs reales (0 falsos positivos contra 2), y su umbral es estable entre 0.5 y 0.8.
+QUESTIONS = {
+    "riesgo": {
+        "type": "noul",
+        "instructions": (
+            "¿El cambio toca autenticacion, pagos, migraciones de datos, borrado de datos, "
+            "seguridad, secretos, infraestructura o contrato publico?"
+        ),
+    },
+    "categoria": {
+        "type": "choice",
+        "instructions": "¿Qué tipo de cambio es este?",
+        "criteria": {
+            "nueva_verificacion": "agrega un comando, gate o chequeo de verificacion",
+            "correccion": "corrige un bug o un detalle puntual",
+            "documentacion": "solo cambia documentacion, propuestas o comentarios",
+            "infraestructura": "cambia el bootstrap, el scaffolding, la configuracion o el CI",
+            "ui": "cambia la interfaz o los estilos visibles",
+            "refactor": "reorganiza codigo sin cambiar el comportamiento",
+        },
+    },
+}
+
+
+class BackendError(Exception):
+    """El backend no pudo clasificar. Se traduce a carril humano, nunca a auto."""
+
+
+# El checkpoint multilingual lee hasta 8192 tokens (~6000 caracteres de diff). Más que eso
+# lo trunca el modelo en silencio. Medido: recortar a 6000 caracteres da el mismo riesgo
+# que el diff completo, porque el modelo nunca lee más allá. Se recorta acá, explícito, y
+# se declara en la salida: un truncado silencioso es una evidencia que miente.
+MAX_CHARS = int(os.environ.get("ROUTE_MAX_CHARS", "6000"))
+
+
+def truncate(text):
+    if len(text) <= MAX_CHARS:
+        return text, False
+    # Prioriza el principio del diff: ahí están los archivos y la intención del cambio.
+    return text[:MAX_CHARS], True
+
+
+def normalize(text):
+    """baja a minúsculas y saca acentos, para comparar nombres de categoría."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    stripped = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "_", stripped.lower()).strip("_")
+
+
+def backend_laya(payload):
+    url = os.environ.get("LAYA_URL", "").strip()
+    if url:
+        import urllib.request
+
+        request = urllib.request.Request(
+            url.rstrip("/") + "/v1/systemone",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"content-type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return json.load(response)
+        except Exception as exc:  # red, 4xx, 5xx, timeout
+            raise BackendError("laya-serve no respondió en %s: %s" % (url, exc))
+
+    try:
+        import laya
+    except ImportError:
+        raise BackendError(
+            "no encuentro el paquete `laya` en este intérprete: "
+            "instalalo (`pip install laya`) o apuntá LAYA_URL a un `laya-serve`"
+        )
+
+    model = os.environ.get("ROUTE_MODEL", "multilingual")
+    try:
+        if model == "english":
+            agent = laya.Agent("convaiinnovations/laya")
+        else:
+            agent = laya.Agent("convaiinnovations/laya", subfolder=model)
+        return agent.predict(payload["state"], payload["questions"])
+    except Exception as exc:
+        raise BackendError("laya falló: %s" % exc)
+
+
+def backend_jev(payload):
+    cmd = os.environ.get("ROUTE_CMD", "cmd")
+    try:
+        process = subprocess.run(
+            [cmd, "-p", json.dumps(payload, ensure_ascii=False), "-m", "typesafe/jev"],
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+    except FileNotFoundError:
+        raise BackendError("no encuentro `%s` en el PATH" % cmd)
+    except subprocess.TimeoutExpired:
+        raise BackendError("jev no respondió a tiempo")
+
+    if process.returncode != 0:
+        raise BackendError(
+            "jev falló (exit %s): %s" % (process.returncode, (process.stderr or "").strip()[:300])
+        )
+    try:
+        return json.loads(process.stdout)
+    except json.JSONDecodeError:
+        raise BackendError("jev devolvió algo que no es JSON: %s" % process.stdout[:200])
+
+
+def backend_exec(payload):
+    command = os.environ.get("ROUTE_EXEC", "").strip()
+    if not command:
+        raise BackendError("ROUTE_BACKEND=exec requiere ROUTE_EXEC")
+    try:
+        process = subprocess.run(
+            command,
+            shell=True,
+            input=json.dumps(payload, ensure_ascii=False),
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        raise BackendError("el backend exec no respondió a tiempo")
+    if process.returncode != 0:
+        raise BackendError("el backend exec falló: %s" % (process.stderr or "").strip()[:300])
+    try:
+        return json.loads(process.stdout)
+    except json.JSONDecodeError:
+        raise BackendError("el backend exec no devolvió JSON")
+
+
+BACKENDS = {"laya": backend_laya, "jev": backend_jev, "exec": backend_exec}
+
+
+def risk_probability(answer):
+    """Probabilidad de que el cambio sea riesgoso, según la forma de `noul` o `choice`."""
+    node = answer.get("riesgo") or {}
+    if "noul" in node:
+        return float(node["noul"])
+    probabilities = node.get("probabilities") or {}
+    if "A" in probabilities:
+        return float(probabilities["A"])
+    if "si" in probabilities:
+        return float(probabilities["si"])
+    raise BackendError("la respuesta no trae una probabilidad de riesgo usable")
+
+
+def category_label(answer):
+    node = answer.get("categoria") or {}
+    label = node.get("choice")
+    if not isinstance(label, str) or not label:
+        raise BackendError("la respuesta no trae categoría")
+    return label
+
+
+def lane_from_registry(category, registry_path):
+    """Devuelve el escalón registrado para una categoría, o None si no está en el tablero.
+
+    Solo lee. Promover o degradar exige evidencia y lo decide el humano/la verificación
+    (FACTORY.md §6.1); este script no edita el registro.
+    """
+    if not os.path.isfile(registry_path):
+        return None
+    wanted = normalize(category)
+    with open(registry_path, encoding="utf-8") as registry:
+        for line in registry:
+            line = line.strip()
+            if not line.startswith("|"):
+                continue
+            cells = [cell.strip() for cell in line.strip("|").split("|")]
+            if len(cells) < 3:
+                continue
+            # Separa el encabezado y la fila de guiones.
+            if normalize(cells[0]) in ("categoria", "") or set(cells[0]) <= set("-:"):
+                continue
+            if normalize(cells[0]) != wanted:
+                continue
+            escalon = normalize(cells[2])
+            if escalon in ("humano", "muestreo", "auto"):
+                return escalon
+    return None
+
+
+def classify(state_text, backend_name, registry_path, category_override):
+    payload = {"state": {"diff": state_text}, "questions": QUESTIONS}
+    backend = BACKENDS.get(backend_name)
+    if backend is None:
+        raise BackendError("backend desconocido: %s (laya|jev|exec)" % backend_name)
+
+    response = backend(payload)
+    answers = response.get("answers") or {}
+    risk = risk_probability(answers)
+    category = category_override or category_label(answers)
+    return risk, category
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(
+        prog="route",
+        description="Sugiere un carril (auto/muestreo/humano) según el riesgo del cambio.",
+    )
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--diff", metavar="FILE", help="archivo con el diff a clasificar")
+    source.add_argument("--text", metavar="TEXT", help="texto a clasificar")
+    source.add_argument("--card", metavar="CARD", help="tarjeta cuyo contenido se clasifica")
+    parser.add_argument("--backend", default=os.environ.get("ROUTE_BACKEND", "laya"),
+                        help="laya | jev | exec (default: ROUTE_BACKEND o laya)")
+    parser.add_argument("--threshold", type=float,
+                        default=float(os.environ.get("ROUTE_THRESHOLD", "0.6")),
+                        help="umbral de riesgo para escalar a humano (default: 0.6)")
+    parser.add_argument("--category", dest="category_override",
+                        help="forzá la categoría, para que coincida con docs/lanes.md")
+    parser.add_argument("--lanes", default=os.environ.get("ROUTE_LANES", "docs/lanes.md"),
+                        help="registro de carriles (default: docs/lanes.md)")
+    parser.add_argument("--json", action="store_true", help="salida JSON")
+    parser.add_argument("--fail-on-humano", action="store_true",
+                        help="sale 1 si el carril es humano (para un job opcional)")
+    parser.add_argument("--dry-run", action="store_true", help="muestra el payload, no clasifica")
+    args = parser.parse_args(argv)
+
+    if args.diff:
+        try:
+            with open(args.diff, encoding="utf-8", errors="replace") as diff_file:
+                state_text = diff_file.read()
+        except OSError as exc:
+            print("route: no puedo leer %s: %s" % (args.diff, exc), file=sys.stderr)
+            return 2
+    elif args.text:
+        state_text = args.text
+    elif args.card:
+        path = args.card
+        if not os.path.isfile(path):
+            candidate = os.path.join("docs/cards", path if path.endswith(".md") else path + ".md")
+            if os.path.isfile(candidate):
+                path = candidate
+            else:
+                print("route: no encuentro la tarjeta %s" % args.card, file=sys.stderr)
+                return 2
+        with open(path, encoding="utf-8", errors="replace") as card_file:
+            state_text = card_file.read()
+    elif not sys.stdin.isatty():
+        state_text = sys.stdin.read()
+    else:
+        parser.print_usage(sys.stderr)
+        print("route: falta la entrada (--diff, --text, --card o stdin)", file=sys.stderr)
+        return 2
+
+    if not state_text.strip():
+        print("route: la entrada está vacía; no hay nada que clasificar", file=sys.stderr)
+        return 3
+
+    if args.dry_run:
+        preview, cut = truncate(state_text)
+        print("route: backend=%s umbral=%.2f" % (args.backend, args.threshold))
+        if cut:
+            print("route: aviso, el diff se recorta a %d caracteres" % MAX_CHARS, file=sys.stderr)
+        print(json.dumps({"state": {"diff": preview[:200] + "…"}, "questions": QUESTIONS},
+                         ensure_ascii=False, indent=2))
+        return 0
+
+    def report(lane, reason, risk=None, category=None, error=None, truncated=None):
+        result = {
+            "lane": lane,
+            "reason": reason,
+            "risk": None if risk is None else round(risk, 4),
+            "threshold": args.threshold,
+            "category": category,
+            "backend": args.backend,
+            "truncated": bool(truncated),
+        }
+        if error:
+            result["error"] = error
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False))
+        else:
+            if category is not None:
+                print("route: categoría %s" % category)
+            if risk is not None:
+                print("route: riesgo %.2f (umbral %.2f)" % (risk, args.threshold))
+            if truncated:
+                print("route: aviso, se clasificaron los primeros %d caracteres" % MAX_CHARS,
+                      file=sys.stderr)
+            print("route: carril %s — %s" % (lane, reason))
+            if error:
+                print("route: %s" % error, file=sys.stderr)
+        if lane == "humano" and args.fail_on_humano and error is None:
+            return 1
+        return 0 if error is None else 3
+
+    text, truncated = truncate(state_text)
+
+    try:
+        risk, category = classify(text, args.backend, args.lanes, args.category_override)
+    except BackendError as exc:
+        # Fail-safe: sin clasificador no hay `auto`. Un backend caído no promueve nada.
+        return report("humano",
+                      "no se pudo clasificar: se escala por defecto",
+                      error=str(exc), truncated=truncated)
+
+    if risk >= args.threshold:
+        return report("humano",
+                      "riesgo %.2f >= umbral %.2f (auth, pagos, migración, borrado, "
+                      "seguridad o contrato público)" % (risk, args.threshold),
+                      risk, category, truncated=truncated)
+
+    registered = lane_from_registry(category, args.lanes)
+    if registered is None:
+        return report("humano",
+                      "categoría sin historial en %s: arranca en humano (FACTORY.md §6.1)"
+                      % args.lanes,
+                      risk, category, truncated=truncated)
+
+    reason = "carril registrado en %s" % args.lanes
+    if registered == "auto":
+        reason += " (exige además check --full verde y verificador conforme)"
+    return report(registered, reason, risk, category, truncated=truncated)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

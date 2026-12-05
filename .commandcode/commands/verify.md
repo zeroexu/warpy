@@ -4,6 +4,17 @@ No implementaste esta slice. No confíes en el autor.
 No tenés permisos destructivos: no borres, no muevas, no reescribas historia ni toques el
 sistema. Si una operación es denegada, anotala en `## Bloqueos de permisos` del paquete.
 
+Hay dos formas, y la primera es la que deja evidencia:
+
+1. **Reproducible (preferida):** `./scripts/verify <CARD> --model <otro modelo>`.
+   Corre `check --full` primero, y solo si es verde llama a un verificador con modelo
+   distinto, que escribe el veredicto en `artifacts/verify/`. Sale `0` mergear, `1` rechazar,
+   `2` revisar, `3` no verificable. Contrato en `docs/verify.md`.
+2. **Sesión interactiva:** seguí los pasos de abajo. Usala cuando necesites operar el
+   producto a mano o cuando el script no pueda verificar algo.
+
+Pasos:
+
 1. Leé `docs/prompts/verifier.md` y cumplilo al pie de la letra.
 2. Leé la tarjeta (incluida `## Journeys`), el diff de la rama contra `develop` y la salida
    de `./scripts/check` y `./scripts/check --full` en un checkout limpio (no el working tree

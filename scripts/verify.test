@@ -1,0 +1,137 @@
+#!/usr/bin/env sh
+# Prueba el verificador headless. Contrato: QUALITY.md §6.
+# Un verificador que nunca rechaza no verifica: esto prueba cada rama del veredicto
+# con un runner falso, sin llamar a un modelo y sin gastar tokens.
+#
+#   scripts/verify.test
+#
+# Sale 0 si el verificador distingue mergear/revisar/rechazar/no-verificable; 1 si no.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+if [ -x "$here/verify" ]; then
+  verify="$here/verify"
+else
+  verify="$here/verify.sh"
+fi
+
+if [ ! -f "$verify" ]; then
+  printf 'verify.test: no encuentro el verificador junto a %s\n' "$0" >&2
+  exit 1
+fi
+
+fail=0
+
+note_fail() {
+  printf 'FALLO: %s\n' "$1" >&2
+  fail=1
+}
+
+note_ok() {
+  printf 'ok: %s\n' "$1"
+}
+
+scratch=$(mktemp -d)
+root="$scratch/proj"
+
+# Proyecto de prueba: repo git limpio con una tarjeta y el playbook.
+setup() {
+  rm -rf "$root" "$scratch/artifacts"
+  mkdir -p "$root/docs/cards" "$root/docs/prompts"
+  printf '# CARD-0001: prueba\n\n## Criterios de aceptación\n- [ ] AC-1 (nivel: unit · oráculo: estado) algo\n\n## Journeys\n- ninguno\n' \
+    >"$root/docs/cards/CARD-0001.md"
+  printf 'playbook\n' >"$root/docs/prompts/verifier.md"
+  git -C "$root" init -q
+  git -C "$root" add -A
+  git -C "$root" -c user.email=t@t -c user.name=t commit -qm init
+}
+
+# Comandos de check fuera del repo: no ensucian el árbol al cambiarlos.
+printf '#!/bin/sh\nexit 0\n' >"$scratch/check-green.sh"
+printf '#!/bin/sh\nexit 1\n' >"$scratch/check-red.sh"
+chmod +x "$scratch/check-green.sh" "$scratch/check-red.sh"
+
+# Runner falso: lee la ruta del veredicto del prompt (stdin) y escribe $VERDICT.
+# Si $VERDICT está vacío, no escribe nada (simula un modelo sin veredicto).
+# Si $SABOTAGE=1, además ensucia el árbol (simula un verificador que edita código).
+write_runner() {
+  cat >"$scratch/runner" <<'EOF'
+#!/bin/sh
+prompt=$(cat)
+target=$(printf '%s\n' "$prompt" | sed -n 's/.*veredicto en \(.*\.verdict\.json\).*/\1/p' | head -n 1)
+if [ -n "${VERDICT:-}" ] && [ -n "$target" ]; then
+  printf '{"verdict":"%s","summary":"ok","findings":[],"lane":"prueba"}' "$VERDICT" >"$target"
+fi
+[ "${SABOTAGE:-0}" = 1 ] && printf 'sabotaje\n' > src.js
+exit 0
+EOF
+  chmod +x "$scratch/runner"
+}
+
+run_case() {
+  label=$1
+  want=$2
+  check=$3
+  shift 3
+
+  out=$(cd "$root" && \
+    VERIFY_RUNNER="$scratch/runner" \
+    VERIFY_ARTIFACTS="$scratch/artifacts/verify" \
+    CHECK_CMD="$check" \
+    VERIFY_PROMPT="$root/docs/prompts/verifier.md" \
+      "$verify" CARD-0001 "$@" 2>&1)
+  got=$?
+
+  if [ "$got" -ne "$want" ]; then
+    note_fail "$label (esperado exit $want, obtuvo $got)"
+    printf '%s\n' "$out" | sed 's/^/    /' >&2
+  else
+    note_ok "$label"
+  fi
+}
+
+setup
+write_runner
+run_case 'check rojo rechaza sin llamar al modelo' 1 "$scratch/check-red.sh"
+
+setup
+write_runner
+VERDICT=mergear SABOTAGE=0 run_case 'veredicto mergear sale 0' 0 "$scratch/check-green.sh"
+
+setup
+write_runner
+VERDICT=revisar SABOTAGE=0 run_case 'veredicto revisar sale 2' 2 "$scratch/check-green.sh"
+
+setup
+write_runner
+VERDICT=rechazar SABOTAGE=0 run_case 'veredicto rechazar sale 1' 1 "$scratch/check-green.sh"
+
+setup
+write_runner
+VERDICT= SABOTAGE=0 run_case 'sin veredicto es no verificable' 3 "$scratch/check-green.sh"
+
+setup
+write_runner
+VERDICT=mergear SABOTAGE=1 run_case 'el verificador que edita el árbol se rechaza' 3 "$scratch/check-green.sh"
+
+setup
+write_runner
+printf 'sucio\n' >"$root/pendiente.txt"
+VERDICT=mergear SABOTAGE=0 run_case 'árbol sucio es no verificable' 3 "$scratch/check-green.sh"
+
+setup
+write_runner
+VERDICT=mergear SABOTAGE=0 run_case 'dry-run sale 0 sin ejecutar' 0 "$scratch/check-green.sh" --dry-run
+if [ -e "$scratch/artifacts/verify" ]; then
+  note_fail 'dry-run no debe escribir artefactos'
+fi
+
+rm -rf "$scratch"
+
+if [ "$fail" -ne 0 ]; then
+  printf '\nverify.test: FALLÓ\n' >&2
+  exit 1
+fi
+
+printf '\nverify.test: OK\n'
+exit 0

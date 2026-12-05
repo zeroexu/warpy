@@ -34,9 +34,15 @@ nivel; lo que no se acepta es no declararlo.
 | `contract` | un adaptador contra el sistema real o doble fiel | que el borde traduce bien | que la experiencia funciona | s |
 | `journey` | **el producto real**, de punta a punta | que el flujo cumple el criterio | nada fuera del camino recorrido | s–min |
 | `exploratory` | el producto real, **sin camino fijo** | que hay un defecto no previsto | que el producto está completo | min |
+| `manual` | un **procedimiento escrito** que una persona corre | que la medición dio el número declarado | que se repite solo | min |
 
 - **[obligatoria]** Un criterio de aceptación de UI **no** se satisface con `unit` ni `render`
   si describe una interacción. Ese es exactamente el agujero que este documento cierra.
+- **[obligatoria]** `manual` **no es una excusa** para no automatizar. Se admite solo cuando
+  el criterio mide algo que hoy no tiene instrumentación (RAM, latencia de arranque, consumo
+  de un binario) y **exige un procedimiento reproducible**: el documento que lo describe fija
+  escenario, build y umbral, y el resultado se registra con fecha. Un `manual` sin documento
+  es una opinión.
 - **[recomendada]** Bajá de nivel solo con una razón escrita en la slice ("este criterio es
   puramente de cálculo").
 

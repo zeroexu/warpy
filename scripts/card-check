@@ -1,0 +1,175 @@
+#!/usr/bin/env sh
+# Valida la coherencia de una tarjeta de slice. Contrato: SLICING.md §3 y WORKFLOW.md.
+# Copiar a scripts/card-check.
+#
+#   scripts/card-check                 valida docs/cards/*.md si el directorio existe
+#   scripts/card-check <archivo>...    valida esos archivos
+#
+# Reglas:
+#   - la tarjeta declara los marcadores `Slice:` y `Aprobada:` (WORKFLOW.md);
+#   - existe la sección `## Criterios de aceptación`;
+#   - cada criterio `AC-N` declara `nivel` y `oráculo` (SLICING.md §3);
+#   - `nivel` ∈ unit|render|contract|journey; `oráculo` ∈ estado|invariante|visual;
+#   - existe la sección `## Journeys` y todo criterio `journey` tiene una entrada;
+#   - `Aprobada: sí` exige al menos un criterio válido (WORKFLOW.md).
+#
+# Sale 0 si todo pasa; 1 si hay hallazgos, con `archivo:línea: motivo`.
+# Es determinista: no usa red, ni reloj, ni un modelo. Determinarlo no cuesta tokens.
+set -u
+
+FINDINGS=0
+
+bad() {
+  FINDINGS=$((FINDINGS + 1))
+  printf '%s:%s: %s\n' "$1" "$2" "$3" >&2
+}
+
+valid_level() {
+  case "$1" in
+    unit | render | contract | journey | manual) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+valid_oracle() {
+  # `métrica` llega tal cual (UTF-8) desde el sed; `metrica` es la forma sin acento.
+  case "$1" in
+    estado | invariante | visual | metrica | métrica) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+check_file() {
+  file=$1
+
+  if [ ! -f "$file" ]; then
+    bad "$file" 0 'no existe'
+    return
+  fi
+
+  section=''
+  lineno=0
+  ac_total=0
+  ac_valid=0
+  ac_journey=0
+  journeys_entries=0
+  has_ac_section=0
+  has_journeys=0
+  has_slice_marker=0
+  has_approved_marker=0
+  approved=no
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    lineno=$((lineno + 1))
+
+    case "$line" in
+      '## '*)
+        section=${line#'## '}
+        case "$section" in
+          'Criterios de aceptación') has_ac_section=1 ;;
+          'Journeys') has_journeys=1 ;;
+        esac
+        ;;
+
+      '>'*)
+        case "$line" in
+          *'Slice:'*) has_slice_marker=1 ;;
+        esac
+        case "$line" in
+          *'Aprobada:'*) has_approved_marker=1 ;;
+        esac
+        if printf '%s\n' "$line" | grep -q 'Aprobada:[[:space:]]*s'; then
+          approved=yes
+        fi
+        ;;
+
+      '- <'*)
+        : # entrada placeholder del template
+        ;;
+
+      '- [ ] AC-'* | '- [x] AC-'* | '- [X] AC-'*)
+        ac_total=$((ac_total + 1))
+        lv=$(printf '%s\n' "$line" | sed -n 's/.*nivel:[[:space:]]*\([a-z][a-z]*\).*/\1/p')
+        oracle=$(printf '%s\n' "$line" | sed -n 's/.*oráculo:[[:space:]]*\([a-z][a-z]*\).*/\1/p')
+        if [ -z "$oracle" ]; then
+          oracle=$(printf '%s\n' "$line" | sed -n 's/.*oraculo:[[:space:]]*\([a-z][a-z]*\).*/\1/p')
+        fi
+
+        case "$line" in
+          *'nivel: <'* | *'oráculo: <'* | *'oraculo: <'*)
+            bad "$file" "$lineno" 'criterio sin completar: reemplazá los placeholders `<...>` del template'
+            lv=__placeholder__
+            oracle=__placeholder__
+            ;;
+        esac
+
+        if [ "$lv" = "__placeholder__" ]; then
+          :
+        elif [ -z "$lv" ]; then
+          bad "$file" "$lineno" 'el criterio no declara `nivel` (SLICING.md §3)'
+        elif ! valid_level "$lv"; then
+          bad "$file" "$lineno" "nivel inválido: $lv (unit|render|contract|journey|manual)"
+        fi
+
+        if [ "$oracle" = "__placeholder__" ]; then
+          :
+        elif [ -z "$oracle" ]; then
+          bad "$file" "$lineno" 'el criterio no declara `oráculo` (SLICING.md §3)'
+        elif ! valid_oracle "$oracle"; then
+          bad "$file" "$lineno" "oráculo inválido: $oracle (estado|invariante|visual|métrica)"
+        fi
+
+        if [ -n "$lv" ] && [ -n "$oracle" ] && valid_level "$lv" && valid_oracle "$oracle"; then
+          ac_valid=$((ac_valid + 1))
+        fi
+        if [ "$lv" = journey ]; then
+          ac_journey=$((ac_journey + 1))
+        fi
+        ;;
+
+      '- [ ]'* | '- [x]'* | '- [X]'*)
+        if [ "$section" = 'Criterios de aceptación' ]; then
+          bad "$file" "$lineno" 'criterio sin id `AC-N`'
+        fi
+        ;;
+
+      '- '*)
+        if [ "$section" = 'Journeys' ]; then
+          journeys_entries=$((journeys_entries + 1))
+        fi
+        ;;
+    esac
+  done <"$file"
+
+  [ "$has_slice_marker" -eq 1 ] || bad "$file" 1 'falta el marcador `> **Slice:**` (WORKFLOW.md)'
+  [ "$has_approved_marker" -eq 1 ] || bad "$file" 1 'falta el marcador `> **Aprobada:**` (WORKFLOW.md)'
+  [ "$has_ac_section" -eq 1 ] || bad "$file" 1 'falta la sección `## Criterios de aceptación`'
+  [ "$ac_total" -gt 0 ] || bad "$file" 1 'no declara ningún criterio `AC-N` (SLICING.md §3)'
+  [ "$has_journeys" -eq 1 ] || bad "$file" 1 'falta la sección `## Journeys` (SLICING.md §3)'
+
+  if [ "$ac_journey" -gt 0 ] && [ "$journeys_entries" -eq 0 ]; then
+    bad "$file" 1 'hay criterios nivel `journey` sin entrada en `## Journeys`'
+  fi
+
+  if [ "$approved" = yes ] && [ "$ac_valid" -eq 0 ]; then
+    bad "$file" 1 'dice `Aprobada: sí` sin criterios válidos: una tarjeta sin criterios verificables no está aprobada'
+  fi
+}
+
+if [ "$#" -gt 0 ]; then
+  for f in "$@"; do
+    check_file "$f"
+  done
+elif [ -d docs/cards ]; then
+  for f in docs/cards/*.md; do
+    [ -f "$f" ] && check_file "$f"
+  done
+fi
+
+if [ "$FINDINGS" -gt 0 ]; then
+  printf '\ncard-check: %s hallazgo(s)\n' "$FINDINGS" >&2
+  exit 1
+fi
+
+printf 'card-check: OK\n'
+exit 0

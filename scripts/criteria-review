@@ -1,0 +1,194 @@
+#!/usr/bin/env sh
+# Juicio advisory sobre los criterios de una tarjeta (pieza B1 de docs/propuestas/0001).
+# Copiar a scripts/criteria-review y dar permiso de ejecución.
+#
+#   scripts/criteria-review <CARD>              avisa y sale 0 siempre
+#   scripts/criteria-review <CARD> --strict     sale 1 si hay hallazgos
+#   scripts/criteria-review <CARD> --dry-run    muestra el plan, no llama al modelo
+#
+# Qué agrega sobre `card-check`: éste valida que el criterio *declare* `nivel` y `oráculo`;
+# acá se pregunta si el criterio es realmente **observable y verificable** en el nivel que
+# declara. Esa pregunta es juicio, no estructura, y por eso usa un modelo. Es **señal, no
+# gate**: una tarjeta mal especificada se detecta barato en el intake, antes de implementar.
+#
+# Orden deliberado, igual que `verify`: primero lo determinista.
+#
+#   1. Corre `card-check`. Si la estructura está rota, no se gasta un token: arreglá eso
+#      primero, el modelo no tiene nada que juzgar sobre una tarjeta incompleta.
+#   2. Llama al modelo con el texto de la tarjeta como contexto y le pide hallazgos en un
+#      formato de una línea por hallazgo, parseable sin JSON.
+#   3. Imprime los hallazgos. Nunca bloquea salvo `--strict`.
+#
+# Permisos: este paso **no necesita shell** (la tarjeta va en el prompt y la respuesta se
+# captura por stdout), así que corre con `--permission-mode dont-ask`, que es fail-closed:
+# si el modelo intentara escribir o ejecutar algo, se lo deniega.
+#
+# Salida (advisory): 0 siempre.
+# Salida (--strict): 0 sin hallazgos · 1 con hallazgos · 3 no se pudo ejecutar.
+#
+# Variables:
+#   CRITERIA_RUNNER    binario headless   (default: cmd)
+#   CRITERIA_MODEL     modelo (barato)    (default: el de la sesión)
+#   CRITERIA_MAX_TURNS turnos             (default: 3)
+#   CARD_CHECK_CMD     validador          (default: ./scripts/card-check)
+set -u
+
+RUNNER="${CRITERIA_RUNNER:-cmd}"
+MODEL="${CRITERIA_MODEL:-}"
+MAX_TURNS="${CRITERIA_MAX_TURNS:-3}"
+CARD_CHECK="${CARD_CHECK_CMD:-./scripts/card-check}"
+STRICT=0
+DRY=0
+CARD_ARG=""
+
+usage() {
+  cat <<'EOF'
+uso: scripts/criteria-review <CARD> [opciones]
+
+  <CARD>   id o ruta de la tarjeta (docs/cards/<CARD>.md o una ruta)
+
+opciones:
+  --model <m>    modelo a usar (usá uno barato; es advisory)
+  --strict       sale 1 si hay hallazgos (para usarlo en un job opcional)
+  --dry-run      muestra el plan sin llamar al modelo
+  -h, --help     esta ayuda
+
+sale 0 siempre en modo advisory; con --strict, 1 si hay hallazgos y 3 si no se pudo correr.
+EOF
+}
+
+warn() {
+  printf 'criteria-review: %s\n' "$*" >&2
+}
+
+# --strict cambia el exit; el modo advisory es el default a propósito.
+finish() {
+  code=$1
+  if [ "$STRICT" -eq 0 ] && [ "$code" -ne 0 ]; then
+    exit 0
+  fi
+  exit "$code"
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    --strict) STRICT=1 ;;
+    --dry-run) DRY=1 ;;
+    --model)
+      [ "$#" -ge 2 ] || { warn "--model requiere un valor"; exit 2; }
+      MODEL=$2
+      shift
+      ;;
+    --model=*) MODEL=${1#--model=} ;;
+    --) shift; break ;;
+    -*) warn "opción desconocida: $1 (usá --help)"; exit 2 ;;
+    *)
+      [ -z "$CARD_ARG" ] || { warn "argumento de más: $1"; exit 2; }
+      CARD_ARG=$1
+      ;;
+  esac
+  shift
+done
+
+[ -n "$CARD_ARG" ] || { usage >&2; exit 2; }
+
+case "$CARD_ARG" in
+  */*) [ -f "$CARD_ARG" ] || { warn "no existe la tarjeta: $CARD_ARG"; finish 3; }
+       CARD=$CARD_ARG ;;
+  *)
+    if [ -f "docs/cards/$CARD_ARG.md" ]; then
+      CARD="docs/cards/$CARD_ARG.md"
+    elif [ -f "$CARD_ARG" ]; then
+      CARD=$CARD_ARG
+    elif [ -f "docs/cards/$CARD_ARG" ]; then
+      CARD="docs/cards/$CARD_ARG"
+    else
+      warn "no encuentro la tarjeta: docs/cards/$CARD_ARG.md"
+      finish 3
+    fi
+    ;;
+esac
+
+# Paso 1: determinista. Una tarjeta con estructura rota no se juzga, se corrige.
+if [ -x "$CARD_CHECK" ] || [ -f "$CARD_CHECK" ]; then
+  if ! struct=$("$CARD_CHECK" "$CARD" 2>&1); then
+    printf '%s\n' "$struct" >&2
+    warn 'la estructura de la tarjeta está rota: arreglala antes de pedir juicio (card-check)'
+    finish 1
+  fi
+fi
+
+if [ "$DRY" -eq 1 ]; then
+  printf 'criteria-review: %s\n' "$CARD"
+  printf '[--dry-run] llamaría:\n  %s -p --permission-mode dont-ask --max-turns %s' "$RUNNER" "$MAX_TURNS"
+  [ -n "$MODEL" ] && printf ' --model %s' "$MODEL"
+  printf ' < prompt\n'
+  exit 0
+fi
+
+PROMPT=$(mktemp)
+OUT=$(mktemp)
+trap 'rm -f "$PROMPT" "$OUT"' EXIT INT TERM
+
+{
+  printf '%s\n' \
+    'Sos un revisor de criterios de aceptación. Tu trabajo es encontrar los criterios que NO se pueden verificar, no confirmar los que sí.' \
+    '' \
+    'Para cada criterio AC-N de la tarjeta de abajo, preguntate:'
+  printf '%s\n' \
+    '- ¿afirma un resultado **observable** o es una intención ("debe funcionar bien")?' \
+    '- ¿el nivel declarado alcanza? Una interacción de UI declarada `unit` o `render` está mal: es `journey` (JOURNEYS.md §3).' \
+    '- ¿el oráculo es real? `visual` o una captura sin postcondición no afirma comportamiento (O1).' \
+    '- ¿hay ambigüedad que dos implementaciones razonables podrían cumplir de forma distinta?' \
+    '' \
+    'Reglas:' \
+    '- No propongas implementación ni escribas código.' \
+    '- No repitas lo que ya valida `card-check` (campos faltantes, enums): eso es estructura, no juicio.' \
+    '- Sé concreto: citá el AC y el motivo en una frase.' \
+    '- Si un criterio está bien, no lo menciones.' \
+    '' \
+    'Formato de salida, exacto: una línea por hallazgo, con este prefijo:' \
+    'HALLAZGO: <AC-N>: <motivo en una frase>' \
+    'Si no encontrás nada, respondé exactamente: SIN-HALLAZGOS' \
+    '' \
+    'Tarjeta:'
+  printf '%s\n' '```markdown'
+  cat "$CARD"
+  printf '%s\n' '```'
+} >"$PROMPT"
+
+set -- -p --permission-mode dont-ask --output-format text --max-turns "$MAX_TURNS" --skip-onboarding
+[ -n "$MODEL" ] && set -- "$@" --model "$MODEL"
+
+if ! "$RUNNER" "$@" <"$PROMPT" >"$OUT" 2>&1; then
+  warn 'no se pudo ejecutar el revisor (¿cmd disponible? ¿sesión iniciada?)'
+  warn "seguí con la revisión humana; esto es advisory y no bloquea"
+  finish 3
+fi
+
+# Un modelo que no respondió no es "todo bien".
+if [ ! -s "$OUT" ]; then
+  warn 'el revisor no devolvió nada: tomalo como no revisado, no como aprobado'
+  finish 3
+fi
+
+if grep -q '^SIN-HALLAZGOS[[:space:]]*$' "$OUT"; then
+  printf 'criteria-review: sin hallazgos\n'
+  exit 0
+fi
+
+findings=$(grep '^HALLAZGO:' "$OUT" || true)
+
+if [ -z "$findings" ]; then
+  # Respondió algo, pero no en el formato pedido. No se interpreta como verde.
+  warn 'respuesta fuera de formato: no se puede afirmar que no haya hallazgos'
+  printf '%s\n' '--- respuesta cruda ---' >&2
+  sed 's/^/  /' "$OUT" >&2
+  finish 3
+fi
+
+count=$(printf '%s\n' "$findings" | wc -l | tr -d ' ')
+printf '%s\n' "$findings" | sed 's/^HALLAZGO:[[:space:]]*/  - /'
+printf '\ncriteria-review: %s hallazgo(s). Es advisory: corregí el criterio o anotá por qué está bien.\n' "$count"
+finish 1

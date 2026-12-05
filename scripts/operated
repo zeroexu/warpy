@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+# Superficie operada. Contrato: QUALITY.md §3.3.
+# Copiar a scripts/operated y dar permiso de ejecución.
+#
+#   scripts/operated                       calcula por superficie y sale 1 si hay deuda
+#   scripts/operated --surface tasks       limita a una superficie
+#   scripts/operated --json                salida JSON
+#   scripts/operated --min 80              umbral de superficie operada (default por contexto)
+#
+# Qué calcula:
+#
+#   operated = 100 * (criterios de UI cubiertos por un journey O1) / (criterios de UI)
+#
+#   "Criterio de UI" es un AC de una tarjeta cuyo nivel es `journey`. Un criterio `unit`,
+#   `render` o `contract` no cuenta: no describe una superficie operable.
+#
+#   "Cubierto" exige tres cosas, porque dos de las tres son las que se falsean solas:
+#
+#     1. la tarjeta lo declara en `## Journeys`: `- AC-1 → tests/journeys/x.spec.ts — afirma: ...`
+#     2. el archivo del journey existe en el repo;
+#     3. el journey nombra el criterio (`AC-1:`) en una llamada a `test(...)`.
+#
+#   Sin (2) y (3) bastaría escribir una línea en la tarjeta para inflar la métrica. Ese es
+#   exactamente el "falso verde" que QUALITY.md §3.3 prohíbe: la cifra la produce un comando
+#   versionado, no una persona, y un journey que no existe no cubre nada.
+#
+#   La superficie sale de la tarjeta: el nombre de la ruta del journey
+#   (`tests/journeys/<superficie>.spec.ts`), o el campo `> **Superficie:**` si está.
+#
+# Salida (formato de QUALITY.md §3.3, una línea por superficie):
+#
+#   superficie=tasks: journeys=3, criterios_ui=4 -> operated=75.0
+#
+# Exit: 0 todas sobre el umbral · 1 hay alguna bajo el umbral · 3 no se pudo calcular.
+#
+# Variables:
+#   OPERATED_CARDS      directorio de tarjetas        (default: docs/cards)
+#   OPERATED_THRESHOLD  umbral de superficie operada  (default: 80)
+import argparse
+import json
+import os
+import re
+import sys
+
+CARD_DIR = os.environ.get("OPERATED_CARDS", "docs/cards")
+
+# QUALITY.md §3.3: se cuentan los criterios de UI de las slices **cerradas**. Una tarjeta en
+# `wip` o en `qa` no está cerrada: sus journeys pueden no estar mergeados todavía, y contarla
+# hace bajar la métrica por trabajo en vuelo, que no es un agujero del gate.
+CLOSED_MARKER_RE = re.compile(r"^\s*>\s*\*\*Slice:\*\*\s*([^·\n]*)", re.IGNORECASE)
+STATUS_LINE_RE = re.compile(r"^\s*\|\s*`?status`?\s*\|\s*`?([a-zA-Z]+)`?\s*\|", re.IGNORECASE)
+STATUS_FIELD_RE = re.compile(r"^\s*>\s*\*\*Estado:\*\*\s*([a-zA-Z]+)", re.IGNORECASE)
+
+CLOSED_STATES = {"done", "cerrada", "closed"}
+OPEN_STATES = {"propuesta", "todo", "wip", "qa", "backlog", "revisar", "en curso"}
+
+LEVEL_RE = re.compile(r"nivel:\s*[*_`]*\s*([a-zA-Z]+)")
+AC_LINE_RE = re.compile(r"^\s*-\s*\[[ xX]\]\s*(AC-[A-Za-z0-9.]+)")
+JOURNEY_LINE_RE = re.compile(
+    r"^\s*-\s*(AC-[A-Za-z0-9.]+)\s*(?:→|->)\s*`?([^`\s—]+)`?\s*(?:—|-)?\s*(.*)$"
+)
+SURFACE_FIELD_RE = re.compile(r"^\s*>\s*\*\*Superficie:\*\*\s*(.+)$")
+JOURNEY_PATH_RE = re.compile(r"tests/journeys/([^/]+?)\.spec\.[a-z]+$")
+TEST_CALL_RE = re.compile(r"""\btest(?:\.(?:only|skip|fixme))?\s*\(\s*(['"`])(.+?)\1""", re.S)
+DEBT_RE = re.compile(r"deuda", re.IGNORECASE)
+
+
+def parse_card(path):
+    """Devuelve los criterios de la tarjeta, su sección Journeys y su superficie."""
+    criteria = {}  # AC-id -> nivel
+    journeys = {}  # AC-id -> {"path": ..., "afirma": ...}
+    surface = None
+    section = ""
+    in_journeys = False
+
+    with open(path, encoding="utf-8", errors="replace") as card:
+        lines = card.read().splitlines()
+
+    for line in lines:
+        match_surface = SURFACE_FIELD_RE.match(line)
+        if match_surface and surface is None:
+            surface = match_surface.group(1).strip()
+            continue
+
+        if line.startswith("## "):
+            section = line[3:].strip()
+            in_journeys = section.lower().startswith("journey")
+            continue
+
+        match_ac = AC_LINE_RE.match(line)
+        if match_ac:
+            level = LEVEL_RE.search(line)
+            criteria[match_ac.group(1)] = level.group(1).lower() if level else None
+            continue
+
+        if in_journeys:
+            match_journey = JOURNEY_LINE_RE.match(line)
+            if match_journey:
+                journeys[match_journey.group(1)] = {
+                    "path": match_journey.group(2).strip(),
+                    "afirma": match_journey.group(3).strip(),
+                }
+
+    return {"path": path, "surface": surface, "criteria": criteria, "journeys": journeys,
+            "lines": lines}
+
+
+def card_status(card):
+    """Ciclo de vida declarado en `> **Slice:** <estado> · **Aprobada:** … · **Rama:** …`.
+
+    El estado vive en el campo `Slice:` (WORKFLOW.md §"Estado de una slice"): `propuesta`,
+    `todo`, `wip`, `qa` o `done`. Si el proyecto usa tablero, también se acepta un campo
+    `status`. Sin marcador reconocible, la tarjeta se trata como **abierta**: no cerrar una
+    slice no puede aumentar la métrica por omisión.
+    """
+    for line in card["lines"]:
+        match = STATUS_LINE_RE.match(line) or STATUS_FIELD_RE.match(line)
+        if match:
+            return match.group(1).strip().lower()
+
+    for line in card["lines"]:
+        match = CLOSED_MARKER_RE.match(line)
+        if match:
+            value = match.group(1).strip().lower()
+            if value and not set(value) <= set("-:· "):
+                return value
+            return None
+    return None
+
+
+def is_closed(status):
+    if status is None:
+        return False
+    return status in CLOSED_STATES
+
+
+def declared_debt(card):
+    """La sección Journeys puede declarar deuda en vez de journeys (QUALITY.md §9.2)."""
+    text = "\n".join(card["lines"])
+    # Solo cuenta si no hay journeys: una deuda convive con lo ya cubierto.
+    return not card["journeys"] and bool(DEBT_RE.search(text))
+
+
+def surface_of(card, journey_path):
+    """Superficie de la tarjeta: el campo explícito, o las superficies de sus journeys.
+
+    Un criterio sin journey no inventa una superficie para sí: si la tarjeta declara una
+    superficie (explícita o por sus journeys), el criterio sin cubrir se imputa a esa. Si la
+    tarjeta no tiene ninguna, no hay superficie que medir y el criterio queda sin bucket.
+    """
+    if card["surface"]:
+        return card["surface"]
+    match = JOURNEY_PATH_RE.search(journey_path or "")
+    if match:
+        return match.group(1)
+    for journey in card["journeys"].values():
+        inferred = JOURNEY_PATH_RE.search(journey.get("path") or "")
+        if inferred:
+            return inferred.group(1)
+    return None
+
+
+def journey_names_ac(text, ac_id):
+    """El journey cubre el criterio si alguna llamada a `test(...)` lo nombra.
+
+    Se mira el título del test y no el archivo entero: un criterio mencionado en un
+    comentario no es un criterio ejercitado.
+    """
+    for match in TEST_CALL_RE.finditer(text):
+        title = match.group(2)
+        if re.search(r"\b" + re.escape(ac_id) + r"\b", title):
+            return True
+    return False
+
+
+def evaluate(cards_dir):
+    if not os.path.isdir(cards_dir):
+        return None, "no existe el directorio de tarjetas: %s" % cards_dir
+
+    paths = sorted(
+        os.path.join(cards_dir, name)
+        for name in os.listdir(cards_dir)
+        if name.endswith(".md")
+    )
+    if not paths:
+        return None, "no hay tarjetas en %s" % cards_dir
+
+    surfaces = {}
+    findings = []
+    skipped_open = []
+
+    for path in paths:
+        card = parse_card(path)
+        ui_criteria = [ac for ac, level in card["criteria"].items() if level == "journey"]
+
+        if not ui_criteria:
+            continue
+
+        status = card_status(card)
+        if not is_closed(status):
+            # QUALITY.md §3.3 cuenta slices **cerradas**. El trabajo en vuelo no es un
+            # agujero del gate: se reporta aparte y no diluye el número.
+            skipped_open.append({"card": os.path.basename(path),
+                                 "status": status or "sin-estado",
+                                 "criteria_ui": len(ui_criteria)})
+            continue
+
+        debt = declared_debt(card)
+        for ac in ui_criteria:
+            journey = card["journeys"].get(ac)
+            surface = surface_of(card, journey["path"] if journey else None)
+
+            if surface is None:
+                # Criterio de UI sin superficie: es una tarjeta mal formada, no una métrica.
+                findings.append({"card": os.path.basename(path), "ac": ac,
+                                 "surface": None, "status": "sin-superficie"})
+                continue
+
+            bucket = surfaces.setdefault(surface, {"criteria": 0, "covered": 0, "journeys": set()})
+
+            if debt:
+                # Deuda declarada: no cubre, y se ve aparte. El criterio igual cuenta en el
+                # denominador: la deuda no es cobertura, es una excepción declarada.
+                bucket["criteria"] += 1
+                findings.append({"card": os.path.basename(path), "ac": ac,
+                                 "surface": surface, "status": "deuda"})
+                continue
+
+            bucket["criteria"] += 1
+
+            if journey is None:
+                findings.append({"card": os.path.basename(path), "ac": ac, "surface": surface,
+                                 "status": "sin-entrada"})
+                continue
+
+            journey_path = journey["path"]
+            if not os.path.isfile(journey_path):
+                findings.append({"card": os.path.basename(path), "ac": ac, "surface": surface,
+                                 "status": "journey-inexistente", "detail": journey_path})
+                continue
+
+            with open(journey_path, encoding="utf-8", errors="replace") as spec:
+                spec_text = spec.read()
+
+            if not journey_names_ac(spec_text, ac):
+                findings.append({"card": os.path.basename(path), "ac": ac, "surface": surface,
+                                 "status": "journey-no-nombra-el-criterio", "detail": journey_path})
+                continue
+
+            bucket["covered"] += 1
+            bucket["journeys"].add(journey_path)
+            findings.append({"card": os.path.basename(path), "ac": ac, "surface": surface,
+                             "status": "cubierto", "detail": journey_path})
+
+    for bucket in surfaces.values():
+        total = bucket["criteria"]
+        bucket["operated"] = round(100.0 * bucket["covered"] / total, 1) if total else 0.0
+        bucket["journeys"] = len(bucket["journeys"])
+
+    return {"surfaces": surfaces, "findings": findings, "skipped_open": skipped_open}, None
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(
+        prog="operated",
+        description="Calcula la superficie operada por superficie (QUALITY.md §3.3).",
+    )
+    parser.add_argument("--surface", help="limita a una superficie")
+    parser.add_argument("--min", type=float,
+                        default=float(os.environ.get("OPERATED_THRESHOLD", "80")),
+                        help="umbral de superficie operada (default: 80)")
+    parser.add_argument("--cards", default=CARD_DIR, help="directorio de tarjetas")
+    parser.add_argument("--json", action="store_true", help="salida JSON")
+    parser.add_argument("--verbose", action="store_true", help="detalle por criterio")
+    args = parser.parse_args(argv)
+
+    result, error = evaluate(args.cards)
+    if error:
+        print("operated: %s" % error, file=sys.stderr)
+        return 3
+    if result is None or not result["surfaces"]:
+        # Sin superficie operable no hay métrica que inventar (QUALITY.md §3.3).
+        if args.json:
+            print(json.dumps({"surfaces": {}, "skipped_open": result["skipped_open"] if result else [],
+                              "note": "sin superficie operable"}, ensure_ascii=False))
+        else:
+            print("operated: sin superficie operable (no hay criterios de nivel journey de slices cerradas)")
+            for skipped in (result["skipped_open"] if result else []):
+                print("  (abierta, no cuenta: %s en %s)" % (skipped["card"], skipped["status"]))
+        return 0
+
+    surfaces = result["surfaces"]
+    if args.surface:
+        if args.surface not in surfaces:
+            print("operated: no hay superficie '%s' (hay: %s)"
+                  % (args.surface, ", ".join(sorted(surfaces))), file=sys.stderr)
+            return 3
+        surfaces = {args.surface: surfaces[args.surface]}
+
+    under = []
+    for name in sorted(surfaces):
+        bucket = surfaces[name]
+        line = "superficie=%s: journeys=%d, criterios_ui=%d -> operated=%.1f" % (
+            name, bucket["journeys"], bucket["criteria"], bucket["operated"])
+        if args.json:
+            continue
+        print(line)
+        if bucket["operated"] < args.min:
+            under.append(name)
+            print("  bajo el umbral %.1f: falta cubrir %d criterio(s) de UI"
+                  % (args.min, bucket["criteria"] - bucket["covered"]))
+
+    if not args.json:
+        for skipped in result["skipped_open"]:
+            print("  (abierta, no cuenta: %s en %s)" % (skipped["card"], skipped["status"]))
+
+    if args.verbose and not args.json:
+        for finding in result["findings"]:
+            print("  [%s] %s %s%s" % (
+                finding["status"], finding["card"], finding["ac"],
+                " (%s)" % finding["detail"] if finding.get("detail") else ""))
+
+    if args.json:
+        print(json.dumps({
+            "surfaces": surfaces,
+            "threshold": args.min,
+            "under_threshold": under,
+            "findings": result["findings"],
+            "skipped_open": result["skipped_open"],
+        }, ensure_ascii=False, indent=2))
+
+    return 1 if under else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
