@@ -106,7 +106,37 @@ diff-cover coverage.xml --compare-branch=develop --json-report coverage-diff.jso
 
 El bloque final debe incluir `diff_lines=` y `diff_branches=` si el proyecto los mide.
 
+## Validación de tarjetas (`card-check`)
+
+`SLICING.md` §3 exige que cada criterio declare `nivel` y `oráculo`, y que la slice tenga
+`## Journeys`. `scripts/card-check` lo verifica sin LLM:
+
+```sh
+./scripts/card-check                # valida docs/cards/*.md
+./scripts/card-check docs/cards/CARD-0001.md
+```
+
+Sale `1` con `archivo:línea: motivo` por cada hallazgo. Es determinista: sin red, sin reloj,
+sin modelo.
+
+`nivel` acepta `unit`, `render`, `contract`, `journey` y `manual`; `oráculo` acepta `estado`,
+`invariante`, `visual` y `métrica` (con y sin acento). El `manual` es para criterios sin
+instrumentación hoy (RAM, latencia de arranque) y exige un procedimiento escrito
+(`JOURNEYS.md` §1).
+
+El hook `.commandcode/hooks/card-check.sh` lo corre en `PostToolUse` (matcher `write|edit`)
+cuando se escribe una tarjeta, y devuelve el diagnóstico con `exit 2` para que el agente lo
+corrija antes de entregar. Para otros archivos devuelve "sin opinión".
+
 ## Verificación del propio `check`
+
+`scripts/check.test` prueba el gate. Un gate que nunca falla no es un gate (`ADR-0001`):
+todo verde sale `0`, un test roto sale distinto de `0`, una cobertura que no imprime evidencia
+parseable (`lines=` o el JSON de Jest/Vitest, `QUALITY.md` §3.4) sale distinto de `0`, una
+cobertura que sale distinto de `0` propaga el fallo, y un placeholder sin reemplazar sale
+distinto de `0`. Si tocás `check.sh`, corré `./scripts/check.test`.
+
+Y a mano:
 
 1. Corré `./scripts/check` en un checkout limpio: debe salir 0.
 2. Rompé un test a propósito: debe salir distinto de 0.

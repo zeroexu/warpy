@@ -37,9 +37,32 @@
     § «CARD-0002 — Ronda 2».
   - La higiene de la fábrica ya está en la rama (merge de `develop`, commit `b6b2d3a`), así que
     `scripts/verify`, `card-check` y `operated` funcionan ahí.
+  - **Confirmado en la sesión del 2026-12-05** (al revisar la actualización de la fábrica):
+    `./scripts/check` y `./scripts/check --full` siguen **verdes** (28 tests, 11 Rust, 7
+    journeys, cobertura 98.85% leída del JSON de Vitest, `operated=100.0` excluyendo CARD-0002
+    por estar en `wip`). El defecto D2 **sigue vivo**: el journey de tabs es todavía el débil.
+    Los 7 self-tests de `scripts/*.test` pasan.
 - **CARD-0001** (panel de terminal con PTY real) **`done`**, mergeada a `develop`
   (2026-11-29, `7df9fba`). Ronda 2 conforme: D1/D2/D3 mueren, AC-1..AC-4 operados, AC-5 con
   compositing off (`ADR/0003`, 159.0 MB).
+
+## Fábrica sincronizada (2026-12-05)
+
+El repo `~/Github/software-factory` avanzó con tres fixes que la sincronización con warpy
+destapó (`b16d7eb`). Estado en este repo:
+
+- **Ya presentes y verdes:** los scripts `check`, `card-check`, `operated`, `verify`, `route`,
+  `ratchet` y `criteria-review` coinciden con las plantillas nuevas. `check` acepta el JSON de
+  Jest/Vitest y lee el exit real de la cobertura (no el de `tee`); `operated` solo cuenta
+  slices **cerradas** y reporta las abiertas aparte. `JOURNEYS.md` tiene el nivel `manual`.
+- **Sincronizado en esta sesión** (huecos que quedaban):
+  - `docs/card.md`: `manual` y `métrica` en el enum de nivel/oráculo.
+  - `.commandcode/commands/hito.md`: paso `criteria-review` por tarjeta antes de aprobar.
+  - `docs/check.md`: sección de `card-check` y `check.test`, y contrato de cobertura con JSON.
+  - `.commandcode/hooks/criteria-review.sh` + cableado en `settings.json` (advisory).
+- **Pendiente de sincronizar** (menor, no bloquea): `.commandcode/commands/bootstrap.md`
+  (la fábrica lo tiene; warpy se creó sin él), y el `bootstrap.sh` de la fábrica tiene un
+  cambio de `.gitignore` sin commitear (`test-results/`, `playwright-report/`, `.vite/`).
 
 ## Próximo paso
 

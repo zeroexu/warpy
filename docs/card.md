@@ -23,7 +23,7 @@
 
 Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§2).
 
-- [ ] AC-1 (nivel: <unit|render|contract|journey> · oráculo: <estado|invariante|visual>) <resultado observable>
+- [ ] AC-1 (nivel: <unit|render|contract|journey|manual> · oráculo: <estado|invariante|visual|métrica>) <resultado observable>
 - [ ] AC-2 (nivel: <...> · oráculo: <...>) <resultado observable>
 
 > Si un criterio no se puede convertir en un test o un comando, no es criterio: moverlo a

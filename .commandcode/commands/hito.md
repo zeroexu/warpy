@@ -10,7 +10,10 @@ No implementes nada todavía. Hacé intake.
    Cada tarjeta nace con `Slice: propuesta · Aprobada: no`.
 4. Marcá cuáles son MVP y cuáles posteriores.
 5. Actualizá `docs/estado.md` con el hito, el orden propuesto y el próximo paso.
-6. Mostrame las tarjetas y pedime aprobación de los criterios.
+6. Corré `./scripts/criteria-review <CARD>` en cada tarjeta (`docs/criteria-review.md`). Es
+   advisory: te avisa qué criterios no son verificables en el nivel que declaran. Corregí los
+   que tengan razón antes de pedir aprobación.
+7. Mostrame las tarjetas y pedime aprobación de los criterios.
 
 Reglas:
 
