@@ -22,8 +22,9 @@
 
 - **CARD-0002** (pestañas y splits) **reparada en `wip`**, rama `slice/CARD-0002-panes-tabs`.
   La ronda 2 la rechazó (D2–D5); la ronda 3 los reparó; la ronda 4 rechazó por el remontaje al
-  dividir, el overflow a 320 px y controles de alcance faltantes; la ronda 5 los reparó.
-  **Falta la ronda 5 de verificación independiente.**
+  dividir, el overflow a 320 px y controles de alcance faltantes; la ronda 5 los reparó. La
+  ronda 5 rechazó por títulos de pestaña derivados del índice (D9); la ronda 6 lo reparó con
+  mutación confirmada. **Falta la ronda 6 de verificación independiente.**
   - **D2 (una sola sesión compartida): corregido.** La sesión ahora pertenece al pane
     (`features/terminal/sessions.ts`), todas las pestañas quedan montadas en capas del grid y
     las inactivas usan `visibility: hidden` (`ADR/0004`). Alternar conserva la salida (AC-3) y
@@ -38,6 +39,8 @@
     98.99 %, `operated=100.0`).
   - **Ronda 5:** dividir/colapsar ya no remonta el pane (`PaneLayer`, `ADR/0005`, AC-11); hay
     reordenar (AC-9) y cerrar pane (AC-10); a 320 px no hay overflow (AC-12).
+  - **Ronda 6:** el título de pestaña se fija al crear y no depende de la posición; reordenar
+    no duplica nombres (D9, AC-9 endurecido con mutación).
 - **CARD-0001** (panel de terminal con PTY real) **`done`**, mergeada a `develop`
   (2026-11-29, `7df9fba`). Ronda 2 conforme: D1/D2/D3 mueren, AC-1..AC-4 operados, AC-5 con
   compositing off (`ADR/0003`, 159.0 MB).

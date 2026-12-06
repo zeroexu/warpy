@@ -560,3 +560,99 @@ No se recompiló release ni se repitió el camino ya cubierto sin una sospecha c
   angosto) y D8 (alcance sin flujo/criterios). Carril: humano.
 
 Firma: verificador independiente · 2026-12-06 · tip `8bdf413`.
+
+---
+
+# CARD-0002 — Ronda 5 (reparación de la ronda 4, 2026-12-06)
+
+> La ronda 4 **sí emitió juicio**: `rechazar`. Encontró cuatro cosas, todas reales y todas
+> reparadas. Decisión estructural nueva en `ADR/0005`.
+
+## Hallazgos de la ronda 4 y su reparación
+
+| # | Hallazgo | Reparación |
+| --- | --- | --- |
+| H1 | Dividir un pane borra el scrollback visible del pane original (la sesión sobrevive, el buffer visual no). | Los panes se renderizan como lista estable posicionada por geometría (`PaneLayer` + `layoutPanes`): dividir/colapsar no remonta. Journey AC-11. |
+| H2 | El journey de splits no afirmaba que la salida **siguiera** en el pane original tras dividir. | Se agregó el O1 en `splits.spec.ts`; mutación confirmada contra `8bdf413`. |
+| H3 | A 320 px con muchas pestañas hay overflow y controles fuera de pantalla. | Barra lateral colapsable bajo 40 rem; lista de pestañas con scroll propio y acciones `flex: 0 0 auto`. Journey AC-12. |
+| H4 | Reordenar pestañas y cerrar pane individual estaban en el alcance sin UI ni AC. | `moveTab` (Alt+flechas) y cierre del pane enfocado (`closePane`). Journeys AC-9 y AC-10. |
+
+## Verificación
+
+- `check --full` verde: 55 Vitest, 11 Rust, **10 journeys**, cobertura global **98.99 %**
+  (modelo 100 % líneas), `operated=100.0`.
+- Journeys nuevos en rojo antes del fix: `artifacts/mutation/splits-before-fix2.log`.
+- **AC-7 re-medido** con el render nuevo (release, Xephyr, compositing off, 30 s idle, 3
+  corridas): 1 terminal 155.0 MB; 6 terminales 234.2 MB; marginal ≈ 15.8 MB, con 6 procesos
+  `bash` reales.
+
+## Deuda declarada
+
+- La integración de shell (OSC 133) y el journey del binario nativo siguen como deudas ya
+  registradas en `docs/estado.md`; no las toca esta slice.
+
+## Verificación independiente (ronda 5)
+
+- Tip verificado: `14b925565d078a32b87976296a53d981178cc5df`; `HEAD` coincide.
+- Evidencia aportada: `artifacts/verify/CARD-0002-tabs-and-splits-14b925565d078a32b87976296a53d981178cc5df.check.log`.
+  `check --full` sale 0: 55 Vitest, 11 Rust unit, 2 arquitectura, 1 contract PTY, 10 journeys,
+  cobertura total 98,99 % líneas / 88 % ramas y `operated=100.0`. No se repitió el gate por
+  indicación de `docs/prompts/verifier.md`.
+- Al iniciar, el working tree ya tenía `docs/review-packet.md` modificado y
+  `.commandcode/taste/` sin versionar; no había cambios de código fuente. No se afirma haber
+  verificado desde un checkout limpio.
+- Se compararon los doce AC con los tests declarados. AC-11 tiene aserciones de conservación al
+  dividir en `splits.spec.ts` y al colapsar en `tabs.spec.ts` (AC-10), aunque no hay un test
+  rotulado AC-11. El journey de viewport 320 px contiene las aserciones de AC-12 pero está
+  rotulado AC-8. Estos problemas de trazabilidad no son la causa del rechazo.
+
+### Operación y exploratoria
+
+Instancia Vite efímera en `127.0.0.1:4311`, `VITE_IPC=fake`, sesión aislada de navegador.
+
+- `echo hola` → split derecho: el pane original conserva `hola`; el segundo produce `derecho`
+  sin contaminarlo.
+- Foco y cierre del **primer** hijo: el segundo conserva `derecho` y sigue respondiendo con
+  `ñandú ✓ 你好`; Enter vacío no produce error. Esto ejercita el colapso inverso no recorrido por
+  AC-10.
+- Dos pestañas conservan salidas independientes. `Alt+←` y `Alt+→` conservan la salida activa,
+  pero `Alt+←` reproduce D9.
+- Sin errores de consola observados durante el recorrido.
+- AC-7 no se re-midió, según el presupuesto del verificador. `docs/memory.md:27-28,50-53`
+  documenta release, compositing off, tres corridas y seis procesos bash: 234,2 MB PSS y
+  marginal ≈15,8 MB, dentro de 400/30. El journey nativo Tauri no se operó; es deuda declarada.
+- Cobertura del diff: el log no emite esa medición; no se puede afirmar su umbral a partir de
+  esta evidencia. La deuda de instrumentación del render ya estaba declarada.
+
+### D9 — Reordenar duplica el nombre visible de las pestañas
+
+1. Abrir la app y crear una segunda pestaña: los tabs son `Terminal 1`, `Terminal 2` y la segunda
+   está activa.
+2. Enfocar `Terminal 2` y pulsar `Alt+←`.
+3. **Esperado:** las pestañas reordenadas conservan identidades y títulos distinguibles:
+   `Terminal 2` (activa), `Terminal 1`.
+4. **Obtenido:** ambas se llaman `Terminal 2`; la primera está activa. El snapshot accesible y el
+   DOM confirman `[{"title":"Terminal 2","selected":"true"},
+   {"title":"Terminal 2","selected":"false"}]`.
+
+La pestaña inicial nace con título vacío y `WorkspaceView.tsx:101-108` lo deriva del **índice**
+actual, mientras la pestaña creada conserva el título `Terminal 2`. Al moverla al índice 0, la
+inicial pasa al índice 1 y también recibe `Terminal 2`.
+
+`tests/journeys/tabs.spec.ts:111-134` sólo afirma `aria-selected` y la salida activa: no mira los
+títulos ni la identidad de la otra pestaña, por lo que pasa con este defecto. El journey debe
+afirmar la secuencia completa de títulos antes/después de `Alt+←` y `Alt+→`, además de la salida
+de cada sesión.
+
+Evidencia: `artifacts/verify/exploratory-14b9255/before-reorder.png` y
+`artifacts/verify/exploratory-14b9255/duplicate-tab-titles.png`. No se pudo grabar video porque
+`ffmpeg` no está instalado; no se instalaron paquetes. No hubo bloqueos de permisos.
+
+## Decisión
+
+- [ ] Mergear
+- [ ] Revisar
+- [x] **Rechazar** por D9: defecto real en la superficie de AC-9 y títulos de pestañas, con repro
+  operado y oráculo faltante. Carril: humano.
+
+Firma: verificador independiente · 2026-12-06 · tip `14b9255`.

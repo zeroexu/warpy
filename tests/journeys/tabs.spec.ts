@@ -108,26 +108,38 @@ test("AC-6: la pestaña 13 se rechaza por el núcleo y al cerrar una vuelve a se
   await expect(ui.error).toHaveCount(0);
 });
 
-test("AC-9: reordenar pestañas con el teclado conserva sesiones y foco", async ({ page, t }) => {
+test("AC-9: reordenar pestañas conserva títulos, sesiones y foco", async ({ page, t }) => {
   await gotoReady(page);
   const ui = workspace(page, t);
+  const titleOf = async (index: number) => (await ui.tabs.nth(index).textContent())?.trim() ?? "";
 
   for (let index = 1; index < 3; index += 1) {
     await ui.newTab.click();
   }
   await expect(ui.tabs).toHaveCount(3);
+  // Cada pestaña tiene un título propio: reordenar no puede duplicar ni renombrar.
+  await expect(ui.tabs.nth(0)).toHaveText(/^Terminal \d+$/);
+  await expect(ui.tabs.nth(1)).toHaveText(/^Terminal \d+$/);
+  await expect(ui.tabs.nth(2)).toHaveText(/^Terminal \d+$/);
+  const before = [await titleOf(0), await titleOf(1), await titleOf(2)];
 
   await typeIn(ui.inputs.first(), "echo tres");
   await expect
     .poll(async () => (await ui.outputs.first().textContent()) ?? "")
     .toContain("\ntres\n");
 
-  // Alt+← mueve la pestaña activa (la 3.ª) al medio; su título pasa a estar en el índice 1.
+  // Alt+← mueve la pestaña activa (la 3.ª) una posición a la izquierda.
   await ui.tabs.nth(2).focus();
   await page.keyboard.press("Alt+ArrowLeft");
-  await expect(ui.tabs.nth(1)).toHaveAttribute("aria-selected", "true");
 
-  // Reordenar no remonta la sesión: la salida sigue ahí y la pestaña sigue activa.
+  // La secuencia cambió de orden, pero los títulos son los mismos tres, sin duplicados.
+  await expect(ui.tabs.nth(1)).toHaveText(before[2]);
+  const after = [await titleOf(0), await titleOf(1), await titleOf(2)];
+  expect([...after].sort()).toEqual([...before].sort());
+  expect(after[1]).not.toBe(after[0]);
+
+  // Reordenar no remonta la sesión: sigue activa y conserva su salida.
+  await expect(ui.tabs.nth(1)).toHaveAttribute("aria-selected", "true");
   await expect
     .poll(async () => (await ui.outputs.first().textContent()) ?? "")
     .toContain("\ntres\n");

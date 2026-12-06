@@ -309,13 +309,35 @@ Orden del runbook: **journeys que fallan primero, después el fix**; mutación c
    **234.7 / 234.2 / 234.2 MB**; **marginal ≈ 15.8 MB** (≤ 30). Verificado con 6 procesos
    `bash` reales. El DOM por pane no subió el PSS.
 
+## Verificación independiente (ronda 5, 2026-12-06)
+
+`./scripts/verify … --model moonshotai/kimi-k3.1-pro --max-turns 90` sobre `14b9255`.
+Veredicto: **rechazar** (`outcome=rechazar`). Un hallazgo real:
+
+- **D9 — títulos de pestaña derivados del índice.** Con dos pestañas, `Alt+←` dejaba ambas
+  rotuladas «Terminal 2»: la pestaña inicial tenía título vacío y la UI lo resolvía por
+  **posición** (`WorkspaceView.tsx:105`), mientras la nueva conservaba su título. La identidad
+  visible de una pestaña no puede depender de dónde está. El journey AC-9 solo afirmaba
+  `aria-selected` y salida, no los títulos.
+
+## Reparación (ronda 6, 2026-12-06)
+
+- **Título fijo al crear**, nunca derivado del índice: la pestaña inicial nace con su título;
+  una nueva toma el mayor número usado + 1 (no el conteo, que se repetiría al cerrar una del
+  medio). Reordenar no rebautiza ni duplica nombres.
+- **Journey AC-9 endurecido:** afirma los títulos de las tres pestañas antes y después de
+  `Alt+←`, que no hay duplicados, y que la sesión/`aria-selected` se conservan. **Mutación
+  confirmada:** con el título por índice, el journey falla (`Terminal 3` esperado, `Terminal 2`
+  recibido).
+- **Gate:** `check --full` verde — 55 Vitest, 11 Rust, **10 journeys**, cobertura 98.99 %.
+
 ## Estado
 
 - **Hecho (rondas 3 y 5):** D2 (una sesión por pane). D3 (journey derivado del criterio, con
   mutación). D4 (límite del núcleo + `rollbackPane`). D5 (AC-7 re-medido con sesiones reales).
   Ronda 4: dividir ya no pierde el scrollback del pane original (`PaneLayer`/`layoutPanes`,
   `ADR/0005`), hay reordenar (AC-9) y cerrar pane (AC-10), y a 320 px no hay overflow (AC-12).
-- **Falta:** ronda 5 de verificación independiente. Pasar a `qa` solo con veredicto `0`
+- **Falta:** ronda 6 de verificación independiente. Pasar a `qa` solo con veredicto `0`
   (mergear) o `2` (revisar).
 - **Archivos tocados (ronda 3):** `src/features/terminal/{TerminalView.tsx,sessions.ts}`,
   `src/features/workspace/{WorkspaceView.tsx,workspace.css,model.ts,model.test.ts}`,

@@ -29,14 +29,25 @@ export type PaneError = { max: number } | null;
 
 export function WorkspaceView() {
   const { t } = useTranslation();
-  const [workspace, setWorkspace] = useState<Workspace>(() => createWorkspace(""));
+  const firstTitle = t("app.panel.terminalN", { index: 1 });
+  const [workspace, setWorkspace] = useState<Workspace>(() => createWorkspace(firstTitle));
   const [error, setError] = useState<PaneError>(null);
 
   const newTab = useCallback(() => {
     // El límite lo impone el núcleo: la UI intenta abrir y deshace si la rechaza.
     setError(null);
     setWorkspace((current) =>
-      addTab(current, t("app.panel.terminalN", { index: current.tabs.length + 1 })),
+      addTab(
+        current,
+        // Título estable por pestaña: el mayor índice usado + 1. El conteo se repetiría
+        // al cerrar una del medio; el título no puede depender de la posición (AC-9).
+        t("app.panel.terminalN", {
+          index: current.tabs.reduce((max, tab) => {
+            const match = /(\d+)\s*$/.exec(tab.title);
+            return match ? Math.max(max, Number(match[1])) : max;
+          }, 0) + 1,
+        }),
+      ),
     );
   }, [t]);
 
@@ -100,13 +111,15 @@ export function WorkspaceView() {
 
   const tabs = useMemo(
     () =>
-      workspace.tabs.map((current, index) => ({
+      workspace.tabs.map((current) => ({
         id: current.id,
-        title: current.title || t("app.panel.terminalN", { index: index + 1 }),
+        // El título se fijó al crear la pestaña; no se deriva de la posición, así reordenar
+        // no la rebautiza ni duplica nombres (AC-9).
+        title: current.title,
         active: current.id === workspace.activeTab,
         singlePane: paneIds(current.tree).length === 1,
       })),
-    [workspace.tabs, workspace.activeTab, t],
+    [workspace.tabs, workspace.activeTab],
   );
 
   const activeSinglePane = tabs.find((current) => current.active)?.singlePane ?? true;
