@@ -54,10 +54,16 @@ chmod +x "$scratch/check-green.sh" "$scratch/check-red.sh"
 # Runner falso: lee la ruta del veredicto del prompt (stdin) y escribe $VERDICT.
 # Si $VERDICT está vacío, no escribe nada (simula un modelo sin veredicto).
 # Si $SABOTAGE=1, además ensucia el árbol (simula un verificador que edita código).
+# Si $RUNNER_EXIT=<n>, sale con ese código sin escribir veredicto (simula un error de
+# ejecución: sin cuota, tope de turnos, permiso denegado).
 write_runner() {
   cat >"$scratch/runner" <<'EOF'
 #!/bin/sh
 prompt=$(cat)
+if [ -n "${RUNNER_EXIT:-}" ]; then
+  printf 'runner: no pude operar (exit %s)\n' "$RUNNER_EXIT" >&2
+  exit "$RUNNER_EXIT"
+fi
 target=$(printf '%s\n' "$prompt" | sed -n 's/.*veredicto en \(.*\.verdict\.json\).*/\1/p' | head -n 1)
 if [ -n "${VERDICT:-}" ] && [ -n "$target" ]; then
   printf '{"verdict":"%s","summary":"ok","findings":[],"lane":"prueba"}' "$VERDICT" >"$target"
@@ -66,6 +72,27 @@ fi
 exit 0
 EOF
   chmod +x "$scratch/runner"
+}
+
+# El JSON de evidencia no puede etiquetar como juicio un error de ejecución.
+#   assert_outcome <label> <artefacto.json relativo> <verdict> <outcome>
+assert_outcome() {
+  label=$1
+  artifact=$2
+  want_verdict=$3
+  want_outcome=$4
+  json="$scratch/artifacts/verify/$artifact"
+  if [ ! -f "$json" ]; then
+    note_fail "$label (no se escribió $json)"
+    return
+  fi
+  got_verdict=$(sed -n 's/.*"verdict"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$json" | head -n 1)
+  got_outcome=$(sed -n 's/.*"outcome"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$json" | head -n 1)
+  if [ "$got_verdict" = "$want_verdict" ] && [ "$got_outcome" = "$want_outcome" ]; then
+    note_ok "$label"
+  else
+    note_fail "$label (verdict=$got_verdict outcome=$got_outcome; esperado verdict=$want_verdict outcome=$want_outcome)"
+  fi
 }
 
 run_case() {
@@ -125,6 +152,38 @@ VERDICT=mergear SABOTAGE=0 run_case 'dry-run sale 0 sin ejecutar' 0 "$scratch/ch
 if [ -e "$scratch/artifacts/verify" ]; then
   note_fail 'dry-run no debe escribir artefactos'
 fi
+
+# Un error de ejecución no es un juicio: exit 3 y el JSON NO dice "rechazar".
+# Esto cubre el caso real que motivó el fix: el proveedor devuelve exit 5 por límite de uso y
+# el artefacto quedaba como "verdict":"rechazar", que se lee como un rechazo técnico.
+for code in 5 8 10 4; do
+  setup
+  write_runner
+  RUNNER_EXIT=$code VERDICT= run_case "runner exit $code es no verificable (3)" 3 "$scratch/check-green.sh"
+  sha=$(git -C "$root" rev-parse --verify HEAD)
+  assert_outcome "runner exit $code no se registra como rechazar" \
+    "CARD-0001-$sha.json" no-verificable error
+done
+
+setup
+write_runner
+VERDICT= SABOTAGE=0 run_case 'sin veredicto es no verificable' 3 "$scratch/check-green.sh"
+sha=$(git -C "$root" rev-parse --verify HEAD)
+assert_outcome 'sin veredicto no se registra como rechazar' "CARD-0001-$sha.json" no-verificable error
+
+setup
+write_runner
+VERDICT=mergear SABOTAGE=1 run_case 'el verificador que edita el árbol se rechaza' 3 "$scratch/check-green.sh"
+sha=$(git -C "$root" rev-parse --verify HEAD)
+assert_outcome 'tocar el árbol se registra como error, no como rechazo' \
+  "CARD-0001-$sha.json" no-verificable error
+
+# Control positivo: un rechazo real del modelo sí se registra como rechazar.
+setup
+write_runner
+VERDICT=rechazar SABOTAGE=0 run_case 'un rechazo real sigue siendo 1' 1 "$scratch/check-green.sh"
+sha=$(git -C "$root" rev-parse --verify HEAD)
+assert_outcome 'un rechazo real se registra como rechazar' "CARD-0001-$sha.json" rechazar rechazar
 
 rm -rf "$scratch"
 

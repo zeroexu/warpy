@@ -64,11 +64,23 @@ destapó (`b16d7eb`). Estado en este repo:
 **CARD-0002 está reparada y en `wip`.** Siguiente: ronda 4 de verificación independiente.
 
 ```sh
-./scripts/verify CARD-0002-tabs-and-splits --model <otro modelo>
+./scripts/verify CARD-0002-tabs-and-splits --model moonshotai/kimi-k3.1-pro --max-turns 90
 ```
 
 Pasar a `qa` solo con veredicto `0` (mergear) o `2` (revisar). **No mergear en `rechazar`.** Si
-sale `0`, mergear a `develop`; después, intake de **CARD-0003** (bloques de comando / OSC 133).
+sale `0`, mergear a `develop`; después, intake de **CARD-0003a**.
+
+> La ronda 4 anterior murió por **límite de uso del proveedor** (`exit 5`), no por un hallazgo.
+> `scripts/verify` ya distingue ese caso: registra `"outcome":"error"` y
+> `"verdict":"no-verificable"` en vez de `"verdict":"rechazar"`. Ver `docs/verify.md`.
+
+**Alcance partido en tarjetas de una sola intención** (`SLICING.md` §1), escritas y con
+`card-check` verde; faltan aprobación de criterios (`todo`) y `criteria-review` (usa modelo):
+
+- `CARD-0003a` (parser OSC 133, núcleo) → `CARD-0003b` (bloques en la UI).
+- `CARD-0004a` (política de atención, núcleo) → `CARD-0004b` (badges y aviso del sistema).
+- `CARD-0005` (`warpy notify`, socket local y hooks).
+- `CARD-0006`/`CARD-0007` (árbol de archivos, editor) siguen en el roadmap sin intake.
 
 Deudas declaradas, no bloquean:
   - Dividir/colapsar un split remonta la vista del pane (la sesión PTY sobrevive; el buffer

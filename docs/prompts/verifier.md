@@ -34,6 +34,26 @@ implementó. Tu trabajo es **encontrar el fallo**, no confirmar que funciona.
 11. **Alcance:** qué se agregó fuera de lo acordado.
 12. **Evidencia:** que corresponda al commit y no a un árbol sucio.
 
+## Presupuesto de turnos
+
+Tenés un tope de turnos y si lo agotás **no hay veredicto**: la corrida sale `3`
+(no verificable) y alguien la tiene que repetir. Un verificador que explora de más es tan
+inútil como uno que no verifica.
+
+- **La evidencia ya viene hecha:** `check --full` lo corrió `scripts/verify` antes de
+  llamarte, y su salida está en el archivo que el prompt te indica. Leelo; no lo repitas.
+- **No recompiles release.** `npx tauri build`, `cargo build --release` y similares consumen
+  minutos y turnos. Si un criterio es `manual` (RAM, PSS, performance), verificá que el
+  procedimiento y la medición estén documentados y que la cifra esté dentro del umbral; **no
+  re-midas** salvo que la cifra no exista o sea inconsistente. Si no podés re-medir, decilo.
+- **No vuelvas a operar lo que el journey ya opera.** Si un journey abre la app, crea la
+  pestaña y afirma el estado, ese criterio ya está ejercitado. Operá a mano solo lo que
+  ninguno cubre (exploratoria) o lo que sospechás que el journey afirma mal.
+- **Priorizá:** primero compará journey contra criterio en todos los AC (lectura), después
+  corré una sola cosa para confirmar una sospecha, y recién al final escribí el veredicto.
+- **Escribí el veredicto apenas tengas la información suficiente.** No lo dejes para el final
+  por si aparece algo más. Si el tope te corta, lo perdido es el veredicto, no el hallazgo.
+
 ## Exploratoria
 
 - **[obligatoria]** Después de los journeys, intentá romper el flujo: entradas raras, doble
