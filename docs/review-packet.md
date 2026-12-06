@@ -438,3 +438,47 @@ Conformes: **AC-1** (unit), **AC-4** y **AC-8** (splits operados).
 - [ ] Aprobar release / operación irreversible
 
 Firma: verificador independiente (modelo distinto) · 2026-12-05 · tip `38753aa`
+
+---
+
+# CARD-0002 — Ronda 3 (reparación, 2026-12-05)
+
+> Reparación de D2–D5 de la ronda 2, siguiendo el runbook de la tarjeta: **primero el journey,
+> después el fix**, con la mutación confirmada. Decisión estructural en `ADR/0004`.
+
+## Cambio
+
+- `src/features/terminal/sessions.ts` (nuevo): registro `PaneId → Promise<SessionId>`; la
+  sesión vive mientras el pane existe y sobrevive a `StrictMode` y al cambio de pestaña.
+- `WorkspaceView`: monta **todas** las pestañas en capas de un `grid`; las inactivas usan
+  `visibility: hidden`. El límite lo impone el núcleo; `rollbackPane` deshace el pane rechazado.
+- `src/shared/ipc/terminal.ts`: `TooManySessionsError`, traducción del `CommandError`
+  serializado en el adaptador nativo, tope real en el doble IPC, e instancia compartida.
+- `tests/journeys/tabs.spec.ts`: AC-2/3/5/6 reescritos desde el criterio.
+- Tests nuevos: `terminal.test.ts` (doble IPC), `terminal.native.test.ts` (borde real),
+  `rollbackPane` en `model.test.ts`.
+
+## Verificación
+
+- `check --full`: **verde** — 48 Vitest, 11 Rust, 7 journeys, cobertura global **98.88 %**
+  (modelo 100 % líneas; `terminal.ts` 98.83 % líneas), `operated=100.0`.
+- **Mutación (D3):** el journey nuevo, contra el código de la ronda 2, da 3 rojos
+  (`Expected 2, Received 1` en `.terminal-pane`). Log: `artifacts/mutation/tabs-before-fix.log`.
+- **AC-2/3/5 operados** (`VITE_IPC=fake`, Playwright): con 2 pestañas hay 2 panes; `hola`/`dos`
+  no se cruzan al alternar; cerrar una deja la otra respondiendo y sin heredar su salida.
+- **AC-6:** el 13.º pane se rechaza con `terminal.errors.tooManySessions` y no queda panel
+  fantasma; el tope es del núcleo (doble IPC y adaptador nativo), no de la UI.
+- **AC-7 re-medido** en release, Xephyr `:99`, compositing off (`ADR-0003`), 3 corridas, 30 s
+  idle: 1 terminal **156.4 / 156.2 / 156.2 MB**; 6 terminales con scrollback lleno (2.100
+  líneas) **242.3 / 242.4 / 242.4 MB**; **marginal ≈ 17.2 MB** (≤ 30). Verificado con **6
+  procesos `bash`**: seis sesiones reales, no una.
+
+## Deuda declarada
+
+- Dividir/colapsar un split remonta la vista del pane afectado; la sesión PTY sobrevive pero el
+  buffer visual de xterm se recrea hasta la salida siguiente. Preexistente, fuera de los AC.
+  Detalle y alternativa en `ADR/0004`.
+
+## Decisión
+
+Pendiente: ronda 4 de verificación independiente (`scripts/verify`).
