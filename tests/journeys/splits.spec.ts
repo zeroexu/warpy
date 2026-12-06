@@ -20,6 +20,11 @@ test("AC-4: dividir muestra dos terminales independientes", async ({ page, t }) 
   await expect(ui.panels).toHaveCount(2);
   await expect(ui.splitHandles).toHaveCount(1);
 
+  // Dividir NO remonta el pane original: su salida ya producida sigue visible.
+  await expect
+    .poll(async () => (await ui.outputs.first().textContent()) ?? "")
+    .toContain("\nhola\n");
+
   // El pane nuevo está vacío: no hereda la salida del primero.
   await expect
     .poll(async () => (await ui.outputs.nth(1).textContent()) ?? "")
@@ -85,4 +90,37 @@ test("AC-8: arrastrar el separador cambia la proporción del pane", async ({ pag
     await page.keyboard.press("ArrowRight");
   }
   await expect(handle).toHaveAttribute("aria-valuenow", "80");
+});
+
+test("AC-8: con viewport angosto los controles quedan dentro y sin overflow", async ({
+  page,
+  t,
+}) => {
+  await gotoReady(page);
+  const ui = workspace(page, t);
+
+  // Reproduce el hallazgo de la ronda 4: muchas pestañas y un split, a 320 px.
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (let index = 1; index < 10; index += 1) {
+    await ui.newTab.click();
+  }
+  await expect(ui.tabs).toHaveCount(10);
+  await ui.splitRight.click();
+
+  // Solo la pestaña activa es visible: sus panes son 2 (las otras 9 quedan montadas y ocultas).
+  await expect(page.locator(".workspace-pane-layer[data-active] .terminal-pane")).toHaveCount(2);
+
+  // Sin overflow horizontal: la barra no empuja el documento más allá del viewport.
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  // Los controles de crear/cerrar/dividir son alcanzables (su caja cae dentro del viewport).
+  for (const control of [ui.newTab, ui.closeTab, ui.splitRight, ui.splitDown]) {
+    const box = await control.boundingBox();
+    expect(box, "el control debe estar visible").not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+  }
 });

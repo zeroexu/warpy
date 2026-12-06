@@ -4,14 +4,17 @@ import { useTranslation } from "react-i18next";
 import { TooManySessionsError } from "../../shared/ipc/terminal";
 import { TerminalView } from "../terminal/TerminalView";
 import { releaseSession } from "../terminal/sessions";
-import { PaneTree } from "./PaneTree";
+import { PaneLayer } from "./PaneLayer";
 import {
   activeTab,
   addTab,
   canCloseTab,
+  closePane,
   closeTab,
   containsPane,
   createWorkspace,
+  layoutPanes,
+  moveTab,
   paneIds,
   resizeSplit,
   rollbackPane,
@@ -50,11 +53,24 @@ export function WorkspaceView() {
     setWorkspace((current) => setActiveTab(current, tabId));
   }, []);
 
+  const reorderTab = useCallback((tabId: string, offset: number) => {
+    setWorkspace((current) => moveTab(current, tabId, offset));
+  }, []);
+
   const focusPane = useCallback((pane: string) => {
     setWorkspace((current) => {
       if (activeTab(current).focused === pane) return current;
       return setFocusedPane(current, pane);
     });
+  }, []);
+
+  /** Cierra un pane individual y libera solo su sesión (las demás siguen vivas). */
+  const closeSinglePane = useCallback((pane: string) => {
+    setWorkspace((current) => {
+      if (paneIds(activeTab(current).tree).length <= 1) return current;
+      return closePane(current, pane);
+    });
+    void releaseSession(pane);
   }, []);
 
   /**
@@ -88,60 +104,85 @@ export function WorkspaceView() {
         id: current.id,
         title: current.title || t("app.panel.terminalN", { index: index + 1 }),
         active: current.id === workspace.activeTab,
+        singlePane: paneIds(current.tree).length === 1,
       })),
     [workspace.tabs, workspace.activeTab, t],
   );
 
+  const activeSinglePane = tabs.find((current) => current.active)?.singlePane ?? true;
+
   return (
     <div className="workspace">
-      <header className="app-tabs" role="tablist" aria-label={t("app.tabs.label")}>
-        {tabs.map((current) => (
+      <header className="app-tabs">
+        <div className="app-tablist" role="tablist" aria-label={t("app.tabs.label")}>
+          {tabs.map((current) => (
+            <button
+              key={current.id}
+              type="button"
+              role="tab"
+              aria-selected={current.active}
+              className={`app-tab${current.active ? " app-tab-active" : ""}`}
+              onClick={() => selectTab(current.id)}
+              onKeyDown={(event) => {
+                if (event.altKey && event.key === "ArrowLeft") {
+                  event.preventDefault();
+                  reorderTab(current.id, -1);
+                }
+                if (event.altKey && event.key === "ArrowRight") {
+                  event.preventDefault();
+                  reorderTab(current.id, 1);
+                }
+              }}
+            >
+              <span className="app-dot" aria-hidden="true" />
+              {current.title}
+            </button>
+          ))}
+        </div>
+        <div className="app-tab-actions">
           <button
-            key={current.id}
             type="button"
-            role="tab"
-            aria-selected={current.active}
-            className={`app-tab${current.active ? " app-tab-active" : ""}`}
-            onClick={() => selectTab(current.id)}
+            className="app-tab-action"
+            aria-label={t("app.tabs.new")}
+            onClick={newTab}
           >
-            <span className="app-dot" aria-hidden="true" />
-            {current.title}
+            +
           </button>
-        ))}
-        <button
-          type="button"
-          className="app-tab-action"
-          aria-label={t("app.tabs.new")}
-          onClick={newTab}
-        >
-          +
-        </button>
-        <button
-          type="button"
-          className="app-tab-action"
-          aria-label={t("app.tabs.close")}
-          onClick={closeCurrentTab}
-          disabled={!canCloseTab(workspace)}
-        >
-          ×
-        </button>
-        <div className="app-tabs-spacer" />
-        <button
-          type="button"
-          className="app-tab-action"
-          aria-label={t("terminal.split.horizontal")}
-          onClick={() => split("row")}
-        >
-          ⇥
-        </button>
-        <button
-          type="button"
-          className="app-tab-action"
-          aria-label={t("terminal.split.vertical")}
-          onClick={() => split("column")}
-        >
-          ⇩
-        </button>
+          <button
+            type="button"
+            className="app-tab-action"
+            aria-label={t("app.tabs.close")}
+            onClick={closeCurrentTab}
+            disabled={!canCloseTab(workspace)}
+          >
+            ×
+          </button>
+          <button
+            type="button"
+            className="app-tab-action"
+            aria-label={t("terminal.pane.close")}
+            onClick={() => closeSinglePane(activeTab(workspace).focused)}
+            disabled={activeSinglePane}
+          >
+            ⊟
+          </button>
+          <button
+            type="button"
+            className="app-tab-action"
+            aria-label={t("terminal.split.horizontal")}
+            onClick={() => split("row")}
+          >
+            ⇥
+          </button>
+          <button
+            type="button"
+            className="app-tab-action"
+            aria-label={t("terminal.split.vertical")}
+            onClick={() => split("column")}
+          >
+            ⇩
+          </button>
+        </div>
       </header>
 
       {error !== null && (
@@ -161,11 +202,9 @@ export function WorkspaceView() {
               role={isActive ? "tabpanel" : undefined}
               aria-hidden={isActive ? undefined : true}
             >
-              <PaneTree
-                node={current.tree}
+              <PaneLayer
+                layout={layoutPanes(current.tree)}
                 focused={current.focused}
-                path={[]}
-                onFocusPane={focusPane}
                 onResize={resize}
                 renderLeaf={(pane) => (
                   <TerminalView

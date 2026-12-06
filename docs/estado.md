@@ -20,9 +20,10 @@
 
 ## En curso
 
-- **CARD-0002** (pestañas y splits) **reparada en `wip`** (2026-12-05), rama
-  `slice/CARD-0002-panes-tabs`. La verificación ronda 2 la había rechazado (D2–D5); la ronda 3
-  reparó los cuatro defectos. **Falta la ronda 4 de verificación independiente.**
+- **CARD-0002** (pestañas y splits) **reparada en `wip`**, rama `slice/CARD-0002-panes-tabs`.
+  La ronda 2 la rechazó (D2–D5); la ronda 3 los reparó; la ronda 4 rechazó por el remontaje al
+  dividir, el overflow a 320 px y controles de alcance faltantes; la ronda 5 los reparó.
+  **Falta la ronda 5 de verificación independiente.**
   - **D2 (una sola sesión compartida): corregido.** La sesión ahora pertenece al pane
     (`features/terminal/sessions.ts`), todas las pestañas quedan montadas en capas del grid y
     las inactivas usan `visibility: hidden` (`ADR/0004`). Alternar conserva la salida (AC-3) y
@@ -33,10 +34,10 @@
     adaptador nativo); la UI deshace el pane rechazado con `rollbackPane`, sin pane fantasma.
   - **D5 (AC-7): re-medido con sesiones reales.** 1 terminal 156.2 MB; 6 terminales con
     scrollback lleno 242.4 MB; marginal ≈17.2 MB (≤ 30). Ver `docs/memory.md`.
-  - **Gate:** `./scripts/check --full` verde (48 Vitest, 11 Rust, 7 journeys, cobertura 98.88 %,
-    `operated=100.0`).
-  - **Deuda declarada:** dividir/colapsar un split remonta la vista del pane (la sesión PTY
-    sobrevive; el buffer visual se recrea hasta la salida siguiente). Preexistente, fuera de AC.
+  - **Gate:** `./scripts/check --full` verde (55 Vitest, 11 Rust, 10 journeys, cobertura
+    98.99 %, `operated=100.0`).
+  - **Ronda 5:** dividir/colapsar ya no remonta el pane (`PaneLayer`, `ADR/0005`, AC-11); hay
+    reordenar (AC-9) y cerrar pane (AC-10); a 320 px no hay overflow (AC-12).
 - **CARD-0001** (panel de terminal con PTY real) **`done`**, mergeada a `develop`
   (2026-11-29, `7df9fba`). Ronda 2 conforme: D1/D2/D3 mueren, AC-1..AC-4 operados, AC-5 con
   compositing off (`ADR/0003`, 159.0 MB).
@@ -70,9 +71,9 @@ destapó (`b16d7eb`). Estado en este repo:
 Pasar a `qa` solo con veredicto `0` (mergear) o `2` (revisar). **No mergear en `rechazar`.** Si
 sale `0`, mergear a `develop`; después, intake de **CARD-0003a**.
 
-> La ronda 4 anterior murió por **límite de uso del proveedor** (`exit 5`), no por un hallazgo.
-> `scripts/verify` ya distingue ese caso: registra `"outcome":"error"` y
-> `"verdict":"no-verificable"` en vez de `"verdict":"rechazar"`. Ver `docs/verify.md`.
+> La ronda 4 sí emitió juicio (rechazar) y la ronda 5 lo reparó. Recordatorio: si una corrida
+> muere por cuota o por tope de turnos, `scripts/verify` registra `"outcome":"error"` /
+> `"verdict":"no-verificable"`, no `rechazar` (`docs/verify.md`).
 
 **Alcance partido en tarjetas de una sola intención** (`SLICING.md` §1), escritas y con
 `card-check` verde; faltan aprobación de criterios (`todo`) y `criteria-review` (usa modelo):
@@ -83,8 +84,6 @@ sale `0`, mergear a `develop`; después, intake de **CARD-0003a**.
 - `CARD-0006`/`CARD-0007` (árbol de archivos, editor) siguen en el roadmap sin intake.
 
 Deudas declaradas, no bloquean:
-  - Dividir/colapsar un split remonta la vista del pane (la sesión PTY sobrevive; el buffer
-    visual de xterm se recrea hasta la salida siguiente). `ADR/0004`, fuera de los AC.
   - Cobertura del diff estructural en UI React (CARD-0001 y CARD-0002); atacar en una slice de
     testing (component tests + journey instrumentation).
   - Journey del binario nativo (Tauri WebDriver) — slice de infraestructura de test.

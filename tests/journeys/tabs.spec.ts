@@ -107,3 +107,60 @@ test("AC-6: la pestaña 13 se rechaza por el núcleo y al cerrar una vuelve a se
   await expect(ui.tabs).toHaveCount(12);
   await expect(ui.error).toHaveCount(0);
 });
+
+test("AC-9: reordenar pestañas con el teclado conserva sesiones y foco", async ({ page, t }) => {
+  await gotoReady(page);
+  const ui = workspace(page, t);
+
+  for (let index = 1; index < 3; index += 1) {
+    await ui.newTab.click();
+  }
+  await expect(ui.tabs).toHaveCount(3);
+
+  await typeIn(ui.inputs.first(), "echo tres");
+  await expect
+    .poll(async () => (await ui.outputs.first().textContent()) ?? "")
+    .toContain("\ntres\n");
+
+  // Alt+← mueve la pestaña activa (la 3.ª) al medio; su título pasa a estar en el índice 1.
+  await ui.tabs.nth(2).focus();
+  await page.keyboard.press("Alt+ArrowLeft");
+  await expect(ui.tabs.nth(1)).toHaveAttribute("aria-selected", "true");
+
+  // Reordenar no remonta la sesión: la salida sigue ahí y la pestaña sigue activa.
+  await expect
+    .poll(async () => (await ui.outputs.first().textContent()) ?? "")
+    .toContain("\ntres\n");
+});
+
+test("AC-10: cerrar un pane individual libera solo ese pane", async ({ page, t }) => {
+  await gotoReady(page);
+  const ui = workspace(page, t);
+
+  await ui.splitRight.click();
+  await expect(ui.panels).toHaveCount(2);
+
+  await typeIn(ui.inputs.nth(0), "echo izq");
+  await expect
+    .poll(async () => (await ui.outputs.nth(0).textContent()) ?? "")
+    .toContain("\nizq\n");
+  await typeIn(ui.inputs.nth(1), "echo der");
+  await expect
+    .poll(async () => (await ui.outputs.nth(1).textContent()) ?? "")
+    .toContain("\nder\n");
+
+  // Se cierra el pane enfocado (el derecho). El izquierdo sigue vivo con SU salida.
+  await ui.closePane.click();
+  await expect(ui.panels).toHaveCount(1);
+  await expect
+    .poll(async () => (await ui.outputs.first().textContent()) ?? "")
+    .toContain("\nizq\n");
+  await expect
+    .poll(async () => (await ui.outputs.first().textContent()) ?? "")
+    .not.toContain("\nder\n");
+
+  await typeIn(ui.inputs.first(), "echo sigue");
+  await expect
+    .poll(async () => (await ui.outputs.first().textContent()) ?? "")
+    .toContain("\nsigue\n");
+});

@@ -10,6 +10,8 @@ import {
   createWorkspace,
   paneIds,
   resizeSplit,
+  layoutPanes,
+  moveTab,
   rollbackPane,
   setActiveTab,
   setFocusedPane,
@@ -239,5 +241,73 @@ describe("workspace model", () => {
     const base = createWorkspace("Terminal 1");
     const after = rollbackPane(base, activeTab(base).id, "pane-404");
     expect(after).toEqual(base);
+  });
+});
+
+describe("moveTab", () => {
+  it("mueve la pestaña una posición a la izquierda y conserva la activa", () => {
+    let ws = createWorkspace("Terminal 1");
+    ws = addTab(ws, "Terminal 2");
+    const moved = moveTab(ws, ws.activeTab, -1);
+    expect(moved.tabs.map((tab) => tab.title)).toEqual(["Terminal 2", "Terminal 1"]);
+    expect(moved.activeTab).toBe(ws.activeTab);
+  });
+
+  it("no mueve fuera de rango", () => {
+    const ws = createWorkspace("Terminal 1");
+    expect(moveTab(ws, ws.activeTab, -1)).toBe(ws);
+    expect(moveTab(ws, ws.activeTab, 1)).toBe(ws);
+  });
+
+  it("rechaza una pestaña desconocida", () => {
+    expect(() => moveTab(createWorkspace("T"), "tab-404", 1)).toThrow(/desconocida/);
+  });
+});
+
+describe("layoutPanes", () => {
+  it("una hoja ocupa todo el área y no reporta splits", () => {
+    const ws = createWorkspace("Terminal 1");
+    const layout = layoutPanes(activeTab(ws).tree);
+    expect(layout.panes).toHaveLength(1);
+    expect(layout.panes[0].rect).toEqual({ x: 0, y: 0, width: 1, height: 1 });
+    expect(layout.splits).toHaveLength(0);
+  });
+
+  it("un split horizontal reparte el ancho por la proporción", () => {
+    const base = createWorkspace("T");
+    const ws = splitPane(base, activeTab(base).focused, "row", 0.3);
+    const layout = layoutPanes(activeTab(ws).tree);
+    expect(layout.panes).toHaveLength(2);
+    expect(layout.panes[0].rect).toEqual({ x: 0, y: 0, width: 0.3, height: 1 });
+    expect(layout.panes[1].rect.x).toBeCloseTo(0.3);
+    expect(layout.panes[1].rect.width).toBeCloseTo(0.7);
+    expect(layout.splits).toHaveLength(1);
+    expect(layout.splits[0].path).toEqual([]);
+  });
+
+  it("un split vertical reparte la altura y anida rutas", () => {
+    const base = createWorkspace("T");
+    const one = splitPane(base, activeTab(base).focused, "column", 0.5);
+    const two = splitPane(one, activeTab(one).focused, "row", 0.5);
+    const layout = layoutPanes(activeTab(two).tree);
+    expect(layout.panes).toHaveLength(3);
+    // Las hojas suman el área completa.
+    const area = layout.panes.reduce(
+      (sum, placement) => sum + placement.rect.width * placement.rect.height,
+      0,
+    );
+    expect(area).toBeCloseTo(1);
+    expect(layout.splits.map((split) => split.path)).toEqual([[], ["second"]]);
+  });
+
+  it("la posición de un pane no depende del orden de las hojas", () => {
+    const base = createWorkspace("T");
+    const ws = splitPane(base, activeTab(base).focused, "row", 0.5);
+    const [left, right] = layoutPanes(activeTab(ws).tree).panes;
+    const closingLeft = closePane(ws, left.pane);
+    const layout = layoutPanes(activeTab(closingLeft).tree);
+    expect(layout.panes).toHaveLength(1);
+    expect(layout.panes[0].pane).toBe(right.pane);
+    expect(layout.panes[0].rect).toEqual({ x: 0, y: 0, width: 1, height: 1 });
   });
 });

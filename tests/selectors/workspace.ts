@@ -8,6 +8,7 @@ export function workspace(page: Page, t: (key: string) => string) {
     tabs: page.getByRole("tab"),
     newTab: page.getByRole("button", { name: t("app.tabs.new") }),
     closeTab: page.getByRole("button", { name: t("app.tabs.close") }),
+    closePane: page.getByRole("button", { name: t("terminal.pane.close") }),
     splitRight: page.getByRole("button", { name: t("terminal.split.horizontal") }),
     splitDown: page.getByRole("button", { name: t("terminal.split.vertical") }),
     panels: page.locator(".terminal-pane"),

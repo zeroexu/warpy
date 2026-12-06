@@ -100,6 +100,21 @@ export function setActiveTab(workspace: Workspace, tabId: TabId): Workspace {
   return { ...workspace, activeTab: tabId };
 }
 
+/**
+ * Reordena una pestaña `offset` posiciones (negativo a la izquierda). La pestaña activa
+ * no cambia de identidad: solo cambia de lugar. Fuera de rango, no mueve.
+ */
+export function moveTab(workspace: Workspace, tabId: TabId, offset: number): Workspace {
+  const index = workspace.tabs.findIndex((tab) => tab.id === tabId);
+  if (index < 0) throw new Error(`pestaña desconocida: ${tabId}`);
+  const target = Math.min(workspace.tabs.length - 1, Math.max(0, index + offset));
+  if (target === index) return workspace;
+  const tabs = [...workspace.tabs];
+  const [moved] = tabs.splice(index, 1);
+  tabs.splice(target, 0, moved);
+  return { ...workspace, tabs };
+}
+
 export function setFocusedPane(workspace: Workspace, pane: PaneId): Workspace {
   return updateTab(workspace, workspace.activeTab, (tab) => {
     if (!containsPane(tab.tree, pane)) throw new Error(`pane desconocido: ${pane}`);
@@ -211,6 +226,84 @@ export function rollbackPane(workspace: Workspace, tabId: TabId, pane: PaneId): 
 
 /** Ruta del split dentro del árbol: cada paso entra al hijo `first` o `second`. */
 export type SplitPath = ReadonlyArray<"first" | "second">;
+
+/** Rectángulo en fracciones del área del pane: `x`/`y` desde la esquina, `width`/`height` 0..1. */
+export interface PaneRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface PanePlacement {
+  pane: PaneId;
+  rect: PaneRect;
+}
+
+export interface SplitPlacement {
+  path: SplitPath;
+  orientation: "row" | "column";
+  ratio: number;
+  /** Rectángulo del split completo; el handle se ubica en el borde según `ratio`. */
+  rect: PaneRect;
+}
+
+export interface PaneLayout {
+  panes: PanePlacement[];
+  splits: SplitPlacement[];
+}
+
+/**
+ * Aplana el árbol a posiciones absolutas. La UI renderiza los panes como una **lista
+ * estable** (una entrada por pane, misma identidad React) posicionada por estos
+ * rectángulos, en vez de anidar componentes por la forma del árbol: así dividir o colapsar
+ * un split no remonta la vista de los panes que ya existían (no se pierde el scrollback).
+ */
+export function layoutPanes(
+  node: PaneNode,
+  rect: PaneRect = { x: 0, y: 0, width: 1, height: 1 },
+  path: SplitPath = [],
+  acc: PaneLayout = { panes: [], splits: [] },
+): PaneLayout {
+  if (node.kind === "leaf") {
+    acc.panes.push({ pane: node.pane, rect });
+    return acc;
+  }
+
+  acc.splits.push({ path, orientation: node.orientation, ratio: node.ratio, rect });
+
+  if (node.orientation === "row") {
+    const firstWidth = rect.width * node.ratio;
+    layoutPanes(
+      node.first,
+      { x: rect.x, y: rect.y, width: firstWidth, height: rect.height },
+      [...path, "first"],
+      acc,
+    );
+    layoutPanes(
+      node.second,
+      { x: rect.x + firstWidth, y: rect.y, width: rect.width - firstWidth, height: rect.height },
+      [...path, "second"],
+      acc,
+    );
+  } else {
+    const firstHeight = rect.height * node.ratio;
+    layoutPanes(
+      node.first,
+      { x: rect.x, y: rect.y, width: rect.width, height: firstHeight },
+      [...path, "first"],
+      acc,
+    );
+    layoutPanes(
+      node.second,
+      { x: rect.x, y: rect.y + firstHeight, width: rect.width, height: rect.height - firstHeight },
+      [...path, "second"],
+      acc,
+    );
+  }
+
+  return acc;
+}
 
 /**
  * Ajusta la proporción del split identificado por `path` (no "el primero que coincida":

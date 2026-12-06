@@ -1,56 +1,61 @@
 import { useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
-import { MIN_SPLIT_RATIO, type PaneNode, type PaneId, type SplitPath } from "./model";
+import {
+  MIN_SPLIT_RATIO,
+  type PaneLayout,
+  type PaneRect,
+  type SplitPath,
+} from "./model";
 
 const RESIZE_STEP = 0.05;
 
-interface PaneTreeProps {
-  node: PaneNode;
-  focused: PaneId;
-  path: SplitPath;
-  onFocusPane: (pane: PaneId) => void;
+interface PaneLayerProps {
+  layout: PaneLayout;
+  focused: string;
   onResize: (path: SplitPath, delta: number) => void;
   /** Instancia de `TerminalView` por pane, para que el split no remonte sesiones. */
-  renderLeaf: (pane: PaneId) => React.ReactNode;
+  renderLeaf: (pane: string) => React.ReactNode;
 }
 
-export function PaneTree({ node, focused, path, onFocusPane, onResize, renderLeaf }: PaneTreeProps) {
-  if (node.kind === "leaf") {
-    return <div className="pane-tree-leaf">{renderLeaf(node.pane)}</div>;
-  }
+function rectStyle(rect: PaneRect): React.CSSProperties {
+  return {
+    left: `${rect.x * 100}%`,
+    top: `${rect.y * 100}%`,
+    width: `${rect.width * 100}%`,
+    height: `${rect.height * 100}%`,
+  };
+}
 
-  const { orientation, ratio } = node;
-  const firstStyle =
-    orientation === "row" ? { width: `${ratio * 100}%` } : { height: `${ratio * 100}%` };
-
+/**
+ * Panes posicionados por geometría absoluta y renderizados como lista estable. La
+ * identidad de cada pane es su `PaneId` (`key`), no su lugar en el árbol: dividir o
+ * colapsar un split cambia rectángulos y handles, pero no remonta los panes existentes
+ * (no se pierde su scrollback). Antes se anidaba `PaneTree` y el cambio de forma
+ * (hoja → split) desmontaba la vista del pane original.
+ */
+export function PaneLayer({ layout, focused, onResize, renderLeaf }: PaneLayerProps) {
   return (
-    <div className={`pane-tree pane-tree-${orientation}`}>
-      <div className="pane-tree-first" style={firstStyle}>
-        <PaneTree
-          node={node.first}
-          focused={focused}
-          path={[...path, "first"]}
-          onFocusPane={onFocusPane}
-          onResize={onResize}
-          renderLeaf={renderLeaf}
+    <div className="pane-layer">
+      {layout.panes.map(({ pane, rect }) => (
+        <div
+          key={pane}
+          className="pane-slot"
+          style={rectStyle(rect)}
+          data-focused={pane === focused || undefined}
+        >
+          {renderLeaf(pane)}
+        </div>
+      ))}
+      {layout.splits.map((split) => (
+        <SplitHandle
+          key={split.path.join("/") || "root"}
+          orientation={split.orientation}
+          ratio={split.ratio}
+          rect={split.rect}
+          onResize={(delta) => onResize(split.path, delta)}
         />
-      </div>
-      <SplitHandle
-        orientation={orientation}
-        ratio={ratio}
-        onResize={(delta) => onResize(path, delta)}
-      />
-      <div className="pane-tree-second">
-        <PaneTree
-          node={node.second}
-          focused={focused}
-          path={[...path, "second"]}
-          onFocusPane={onFocusPane}
-          onResize={onResize}
-          renderLeaf={renderLeaf}
-        />
-      </div>
+      ))}
     </div>
   );
 }
@@ -59,10 +64,11 @@ interface SplitHandleProps {
   orientation: "row" | "column";
   /** Proporción real del modelo; el handle es solo una vista de ella. */
   ratio: number;
+  rect: PaneRect;
   onResize: (delta: number) => void;
 }
 
-function SplitHandle({ orientation, ratio, onResize }: SplitHandleProps) {
+function SplitHandle({ orientation, ratio, rect, onResize }: SplitHandleProps) {
   const { t } = useTranslation();
   const drag = useRef<{ start: number; size: number } | null>(null);
 
@@ -107,6 +113,20 @@ function SplitHandle({ orientation, ratio, onResize }: SplitHandleProps) {
     }
   };
 
+  // El handle ocupa el borde entre los dos hijos del split, dentro del rectángulo del split.
+  const style: React.CSSProperties =
+    orientation === "row"
+      ? {
+          left: `calc(${(rect.x + rect.width * ratio) * 100}% - var(--space-1) / 2)`,
+          top: `${rect.y * 100}%`,
+          height: `${rect.height * 100}%`,
+        }
+      : {
+          top: `calc(${(rect.y + rect.height * ratio) * 100}% - var(--space-1) / 2)`,
+          left: `${rect.x * 100}%`,
+          width: `${rect.width * 100}%`,
+        };
+
   return (
     <div
       role="separator"
@@ -117,6 +137,7 @@ function SplitHandle({ orientation, ratio, onResize }: SplitHandleProps) {
       aria-valuemax={Math.round((1 - MIN_SPLIT_RATIO) * 100)}
       aria-valuenow={Math.round(ratio * 100)}
       className={`pane-split-handle pane-split-handle-${orientation}`}
+      style={style}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={stopDrag}

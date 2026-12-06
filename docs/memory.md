@@ -24,6 +24,8 @@ Medición del scaffold (2026-11-27, dev, sin PTY): **≈ 149 MB PSS**; el mismo 
 | 2026-11-29 | release, compositing **OFF** fijado por el binario | CARD-0001: idle, 1 terminal | **159.0 MB** |
 | 2026-12-05 | release, compositing **OFF** (`ADR-0003`) | CARD-0002 r3: idle, 1 terminal | **156.4 / 156.2 / 156.2 MB** |
 | 2026-12-05 | release, compositing **OFF** (`ADR-0003`) | CARD-0002 r3: 6 terminales, scrollback lleno (2.100 líneas) | **242.3 / 242.4 / 242.4 MB**; marginal **≈ 17.2 MB/terminal** |
+| 2026-12-06 | release, compositing **OFF** (`ADR-0003`) | CARD-0002 r5 (PaneLayer): idle, 1 terminal | **155.0 / 155.0 / 155.0 MB** |
+| 2026-12-06 | release, compositing **OFF** (`ADR-0003`) | CARD-0002 r5 (PaneLayer): 6 terminales, scrollback lleno (2.100 líneas) | **234.7 / 234.2 / 234.2 MB**; marginal **≈ 15.8 MB/terminal** |
 
 **Modo de compositing (su medición es obligatoria).** Desde `ADR/0003`, el binario de release en
 Linux fija `WEBKIT_DISABLE_COMPOSITING_MODE=1`. Antes de eso el PSS dependía del entorno: con
@@ -43,7 +45,12 @@ Medición de CARD-0002 (ronda 3, 2026-12-05): tras reparar D2 cada pestaña tien
 sesión** (verificado por los 6 procesos `bash` de los 6 paneles). Con 6 terminales y scrollback
 lleno el árbol da **242.4 MB** PSS (mediana de 3), y el costo marginal por terminal es **≈ 17.2
 MB**, dentro de ≤ 30 MB. La medición de 2026-11-29 (188 MB) se tomó sobre el producto roto —seis
-«pestañas» eran una sola sesión— y no aplica; esta la reemplaza. «Salida grande» sigue pendiente.
+«pestañas» eran una sola sesión— y no aplica; esta la reemplaza.
+
+Re-medición con el render de panes de la ronda 5 (`ADR/0005`, lista estable por geometría):
+**1 terminal 155.0 MB**, **6 terminales 234.2 MB**, **marginal ≈ 15.8 MB** (6 procesos `bash`
+reales). El DOM adicional por pane no subió el PSS; el compositing off sigue fijado por el
+binario. «Salida grande» sigue pendiente.
 
 ## Escenarios
 

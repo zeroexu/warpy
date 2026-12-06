@@ -75,44 +75,25 @@
   outline-offset: var(--border-thick);
 }
 
-.pane-tree {
-  display: flex;
+.pane-layer {
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
 }
 
-.pane-tree-row {
-  flex-direction: row;
-}
-
-.pane-tree-column {
-  flex-direction: column;
-}
-
-.pane-tree-first {
+/* Cada pane se posiciona por geometría; su identidad es el pane, no el lugar en el árbol. */
+.pane-slot {
+  position: absolute;
   display: flex;
   min-width: 0;
   min-height: 0;
-  flex: 0 0 auto;
 }
 
-.pane-tree-second {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-
-.pane-tree-leaf {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-
+/* El separador se ubica sobre el borde del split; el rectángulo lo calcula el layout. */
 .pane-split-handle {
-  flex: 0 0 auto;
+  position: absolute;
+  z-index: var(--z-base);
   background: var(--color-border);
 }
 

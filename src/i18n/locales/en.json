@@ -57,6 +57,9 @@
     },
     "errors": {
       "tooManySessions": "Maximum of {{max}} sessions reached"
+    },
+    "pane": {
+      "close": "Close pane"
     }
   },
   "menu": {

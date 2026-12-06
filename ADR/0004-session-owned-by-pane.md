@@ -54,13 +54,10 @@ La sesión PTY pertenece al **pane**, no al componente que lo muestra:
   costo lo acota el scrollback por terminal (`MEMORY_BUDGET.scrollbackLines`, 2.000 líneas) y
   el tope de 12 sesiones; se re-mide en `docs/memory.md` (escenario 6 tabs). No hay pausa del
   renderer más allá de que la capa `hidden` no se pinte.
-- **Negativas (deuda declarada):** dividir o colapsar un split **reestructura el árbol de
-  panes**, y React desmonta y vuelve a montar la vista del pane afectado. La sesión PTY y su
-  estado sobreviven (viven en el registro), pero el `Terminal` de xterm se recrea: la vista
-  aparece vacía hasta la salida siguiente, aunque el shell sigue operativo (tipear responde).
-  Es el comportamiento previo a este ADR (antes además se abría una sesión nueva). Arreglarlo
-  requiere mantener el `Terminal` de cada pane fuera del árbol de layout (portales a un
-  contenedor estable). Deuda con dueño, fuera del alcance de CARD-0002.
+- **Resuelto por ADR-0005:** la deuda de que dividir/colapsar un split remontaba la vista del
+  pane afectado (y recreaba el buffer visual de xterm) se cerró con `ADR-0005`: los panes se
+  renderizan como lista estable posicionada por geometría, así que el remontaje ya no ocurre.
+  Journey AC-11.
 - **Neutras:** no cambia el borde IPC ni el contrato con Rust; solo el ciclo de vida en la UI.
   El DOM tiene un contenedor por pestaña en vez de uno solo.
 

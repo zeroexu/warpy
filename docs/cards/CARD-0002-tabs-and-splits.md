@@ -63,6 +63,15 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
       (`ADR-0003`).
 - [x] AC-8 (nivel: journey · oráculo: estado) El resize de la ventana y el de cada separador
       reacomodan solo el pane afectado; los demás conservan su tamaño relativo.
+- [x] AC-9 (nivel: journey · oráculo: estado) Reordenar una pestaña con el teclado
+      (`Alt+←`/`Alt+→`) cambia su posición sin remontar su sesión ni cambiar la activa.
+- [x] AC-10 (nivel: journey · oráculo: estado) Cerrar un pane individual cierra **solo** su
+      sesión y deja el resto de la pestaña operativo, con su salida intacta.
+- [x] AC-11 (nivel: journey · oráculo: estado) Dividir o colapsar un split **no remonta** la
+      vista de los panes que ya existían: su scrollback visible se conserva.
+- [x] AC-12 (nivel: journey · oráculo: invariante) A 320 px de ancho, con muchas pestañas y
+      un split, no hay overflow horizontal y los controles de crear/cerrar/dividir están
+      dentro del viewport.
 
 ## Journeys
 
@@ -77,6 +86,14 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   se rechaza con `terminal.errors.tooManySessions` y no queda un panel fantasma.
 - AC-8 → `tests/journeys/splits.spec.ts` — resize de ventana y de separador; el pane afectado
   cambia, el resto mantiene proporción.
+- AC-9 → `tests/journeys/tabs.spec.ts` — reordenar con `Alt+←` y afirmar la nueva posición y
+  que la salida de la sesión se conserva.
+- AC-10 → `tests/journeys/tabs.spec.ts` — dos panes con salida distinta, cerrar el enfocado y
+  afirmar que el otro sigue respondiendo sin heredar la salida.
+- AC-11 → `tests/journeys/splits.spec.ts` — escribir antes de dividir y afirmar que la salida
+  del pane original sigue visible **después** del split.
+- AC-12 → `tests/journeys/splits.spec.ts` — viewport 320 px, 10 pestañas y un split: sin
+  overflow horizontal y controles alcanzables.
 - AC-1 y AC-6 (unit/contract del límite) viven además en Vitest; AC-7 es manual con
   `docs/memory.md`.
 
@@ -254,14 +271,52 @@ confirmada.
 la sesión PTY sobrevive pero el buffer visual de xterm se recrea hasta la salida siguiente
 (detalle en `ADR/0004`). Preexistente y fuera de los AC de esta tarjeta.
 
+## Verificación independiente (ronda 4, 2026-12-06)
+
+`./scripts/verify CARD-0002-tabs-and-splits --model moonshotai/kimi-k3.1-pro --max-turns 90`
+sobre `8bdf413`. Veredicto: **rechazar** (esta vez sí es un juicio; `outcome=rechazar`,
+`runnerExit=0`). Hallazgos, todos reales:
+
+- **AC-4 (defecto):** dividir un pane borraba el scrollback visible del pane original. La
+  sesión PTY sobrevivía, pero el árbol de componentes cambiaba de forma (hoja → split) y React
+  remontaba el `TerminalView` original.
+- **Journey faltante:** el journey de splits escribía antes de dividir pero no afirmaba que la
+  salida **siguiera** en el pane original.
+- **Viewport angosto (exploratorio):** a 320 px, con 10 pestañas y un split, había 1393 px de
+  `scrollWidth` y los controles quedaban fuera de pantalla. La barra lateral fija (14 rem) más
+  la barra de pestañas sin scroll propio.
+- **Alcance declarado sin entregar:** reordenar pestañas y cerrar un pane individual figuraban
+  en el alcance, pero la UI no los ofrecía y no tenían AC ni journey.
+
+## Reparación (ronda 5, 2026-12-06)
+
+Orden del runbook: **journeys que fallan primero, después el fix**; mutación confirmada.
+
+1. **Journeys nuevos, contra el código viejo:** `AC-11` (dividir conserva el scrollback) y
+   `AC-12` (viewport angosto) fallan con `8bdf413`. Log:
+   `artifacts/mutation/splits-before-fix2.log`.
+2. **Fix estructural (`ADR/0005`):** los panes se renderizan como **lista estable** posicionada
+   por geometría (`PaneLayer` + `layoutPanes`), no como componentes anidados. La identidad de
+   cada pane es su `PaneId`; dividir/colapsar cambia rectángulos, no monta ni desmonta panes.
+3. **Controles que faltaban:** reordenar con `Alt+←`/`Alt+→` (modelo `moveTab`) y cerrar el pane
+   enfocado (botón «⊟», modelo `closePane` ya existía). Journeys `AC-9` y `AC-10`.
+4. **Viewport:** la barra lateral se colapsa bajo 40 rem; la lista de pestañas tiene scroll
+   propio y los controles viven en un bloque `flex: 0 0 auto` que no se sale.
+5. **Gate:** `./scripts/check --full` verde — 55 Vitest, 11 Rust, **10 journeys**, cobertura
+   global **98.99 %** (modelo 100 % líneas), `operated=100.0`.
+6. **AC-7 re-medido con el render nuevo** (release, Xephyr, compositing off, 30 s idle, 3
+   corridas): 1 terminal **155.0 / 155.0 / 155.0 MB**; 6 terminales con scrollback lleno
+   **234.7 / 234.2 / 234.2 MB**; **marginal ≈ 15.8 MB** (≤ 30). Verificado con 6 procesos
+   `bash` reales. El DOM por pane no subió el PSS.
+
 ## Estado
 
-- **Hecho (ronda 3):** D2 corregido (una sesión por pane, alternar conserva salida, cerrar
-  libera solo su sesión); D3 corregido (journey derivado del criterio y mutación confirmada);
-  D4 corregido (límite del núcleo + `rollbackPane`, sin pane fantasma); D5 re-medido con
-  sesiones reales. Decisión estructural en `ADR/0004`.
-- **Falta:** ronda 4 de verificación independiente (`scripts/verify`). Pasar a `qa` solo con
-  veredicto `0` (mergear) o `2` (revisar).
+- **Hecho (rondas 3 y 5):** D2 (una sesión por pane). D3 (journey derivado del criterio, con
+  mutación). D4 (límite del núcleo + `rollbackPane`). D5 (AC-7 re-medido con sesiones reales).
+  Ronda 4: dividir ya no pierde el scrollback del pane original (`PaneLayer`/`layoutPanes`,
+  `ADR/0005`), hay reordenar (AC-9) y cerrar pane (AC-10), y a 320 px no hay overflow (AC-12).
+- **Falta:** ronda 5 de verificación independiente. Pasar a `qa` solo con veredicto `0`
+  (mergear) o `2` (revisar).
 - **Archivos tocados (ronda 3):** `src/features/terminal/{TerminalView.tsx,sessions.ts}`,
   `src/features/workspace/{WorkspaceView.tsx,workspace.css,model.ts,model.test.ts}`,
   `src/shared/ipc/{terminal.ts,terminal.test.ts,terminal.native.test.ts}`,

@@ -482,3 +482,81 @@ Firma: verificador independiente (modelo distinto) · 2026-12-05 · tip `38753aa
 ## Decisión
 
 Pendiente: ronda 4 de verificación independiente (`scripts/verify`).
+
+---
+
+# CARD-0002 — Ronda 4 de verificación (2026-12-06)
+
+## Entrada y gates
+
+- Tip verificado: `8bdf413b06ea2630152a25aec9128beab1890789`; `HEAD` coincide. Árbol sin cambios del
+  implementador; sólo `.commandcode/taste/` no versionado preexistente.
+- Evidencia aportada: `artifacts/verify/CARD-0002-tabs-and-splits-8bdf413b06ea2630152a25aec9128beab1890789.check.log`.
+  `check --full` sale 0: 48 Vitest, 11 Rust unit, 2 arquitectura, 1 contract PTY y 7 journeys.
+  No se repitió el gate por indicación de `docs/prompts/verifier.md`.
+- Journeys revisados contra AC: AC-1 tiene invariantes unitarios; AC-2/3/5 ahora exigen dos panes,
+  separan `hola`/`dos` y comprueban respuesta tras cerrar; AC-4 opera dos terminales; AC-6 llega al
+  límite y libera un slot; AC-8 opera resize. `retries: 0`.
+- Cobertura del log: total 98,88 % líneas / 86,84 % ramas; superficie operada 100 %. La medición V8
+  sigue sin instrumentar el render recorrido por Playwright (deuda ya declarada).
+
+## Operación y exploratoria
+
+Instancia Vite efímera en `127.0.0.1:4311`, `VITE_IPC=fake`, navegador controlado en sesión aislada.
+No se recompiló release ni se repitió el camino ya cubierto sin una sospecha concreta.
+
+- **D6 reproducido:** `echo antes` → `Dividir a la derecha`; el log del pane original queda vacío y
+  el nuevo contiene sólo `warpy$ `. La salida previa desaparece para el usuario.
+- Con split inicial, 11 pestañas totalizaron 12 sesiones: el intento siguiente no agregó pestaña y
+  mostró literalmente `Alcanzaste el máximo de 12 sesiones`.
+- Split anidado: el separador interno cambió 50→55, el externo quedó en 50 y el pane externo conservó
+  528 px. AC-8 no mostró defecto en este borde.
+- Unicode (`ñandú ✓ 你好`), Enter vacío, cierre repetido, recarga y rechazo de cierre de la última
+  pestaña: sin errores. El reset de layout al recargar es el permitido por la tarjeta.
+- **D7 reproducido:** con 10 pestañas y split anidado, a 320 px: `clientWidth=320`,
+  `scrollWidth=1393`; Nueva/Cerrar/Dividir quedan entre x=1136 y x=1280, fuera de pantalla.
+
+## Defectos y criterio faltante
+
+### D6 — Dividir borra el scrollback visible del pane original
+
+- `TerminalView.tsx:61` crea un mirror nuevo por montaje; `:116-125` suscribe salida nueva sin
+  recuperar historial. El cambio hoja→split (`PaneTree.tsx:19-35`) remonta la vista original.
+  Aunque la sesión sobrevive, el scrollback visible se pierde.
+- `tests/journeys/splits.spec.ts:14-35` escribe `hola` antes de dividir y sólo afirma que el nuevo
+  no lo hereda; no afirma que el original conserve `hola`. Journey requerido: producir salida,
+  dividir y afirmar que sigue en el primer log y no aparece en el segundo.
+- La deuda estaba declarada en `ADR/0004` y la tarjeta, pero esta ronda la reprodujo de forma
+  independiente; `docs/prompts/verifier.md` exige registrar el defecto, no descartarlo por alcance.
+
+### D7 — Los controles quedan fuera del viewport angosto
+
+- `src/app/app.css:39-46` define una barra flex sin wrapping/scroll propio y `:48-56` no contrae
+  pestañas. Repro arriba; a 320 px las acciones básicas quedan fuera de pantalla.
+- Falta un journey/invariante O2 que a 320 px exija `scrollWidth <= clientWidth` y los bounding boxes
+  de Nueva/Cerrar/Dividir dentro del viewport.
+
+### D8 — Alcance explícito sin flujo ni criterio
+
+- La tarjeta (`:21-24`) incluye reordenar pestañas y cerrar un pane individual cerrando su sesión.
+  La UI (`WorkspaceView.tsx:95-145`) sólo ofrece seleccionar, crear/cerrar pestaña y dividir; no hay
+  control/atajo de reordenado ni cierre individual delpane. `closePane` del modelo no está conectado.
+- Son flujos del alcance sin AC ni journey. Deben agregarse criterios aprobados y journeys que operen
+  reordenado y cierre de un sólo pane verificando que el otro sigue respondiendo.
+
+## AC-7 y limitaciones
+
+- AC-7 no se re-midió. `docs/memory.md:25-26,42-46` documenta release, compositing off, tres corridas,
+  30 s idle y seis procesos bash: mediana 242,4 MB y marginal (242,4−156,2)/5 ≈ 17,2 MB; cumple 400/30.
+- Se operó la webview con el fake declarado por la tarjeta, no el binario Tauri con PTY real. El
+  contract Rust real pasa en el log, pero no sustituye el journey nativo, deuda ya declarada.
+- No hubo bloqueos de permisos. No se editó código ni tarjeta.
+
+## Decisión
+
+- [ ] Mergear
+- [ ] Revisar
+- [x] **Rechazar** por D6 (defecto real de pérdida de salida), D7 (defecto de operación en viewport
+  angosto) y D8 (alcance sin flujo/criterios). Carril: humano.
+
+Firma: verificador independiente · 2026-12-06 · tip `8bdf413`.
