@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { TooManySessionsError } from "../../shared/ipc/terminal";
@@ -64,9 +64,33 @@ export function WorkspaceView() {
     setWorkspace((current) => setActiveTab(current, tabId));
   }, []);
 
-  const reorderTab = useCallback((tabId: string, offset: number) => {
-    setWorkspace((current) => moveTab(current, tabId, offset));
+  const reorderActiveTab = useCallback((offset: number) => {
+    setWorkspace((current) => moveTab(current, current.activeTab, offset));
   }, []);
+
+  /**
+   * Reordenar pestañas es un atajo **global**: se escucha en captura sobre la ventana para
+   * tomar la tecla antes que xterm. Un listener en el botón de la pestaña no alcanza: con el
+   * foco en la terminal, `Alt+←` la escribía como secuencia de escape en la sesión.
+   * `Ctrl+Shift+PageUp/PageDown` es el binding de terminales y no choca con readline (`Alt+←`
+   * sí mueve por palabras en bash).
+   */
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || !event.shiftKey) return;
+      if (event.key === "PageUp") {
+        event.preventDefault();
+        event.stopPropagation();
+        reorderActiveTab(-1);
+      } else if (event.key === "PageDown") {
+        event.preventDefault();
+        event.stopPropagation();
+        reorderActiveTab(1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
+  }, [reorderActiveTab]);
 
   const focusPane = useCallback((pane: string) => {
     setWorkspace((current) => {
@@ -136,16 +160,6 @@ export function WorkspaceView() {
               aria-selected={current.active}
               className={`app-tab${current.active ? " app-tab-active" : ""}`}
               onClick={() => selectTab(current.id)}
-              onKeyDown={(event) => {
-                if (event.altKey && event.key === "ArrowLeft") {
-                  event.preventDefault();
-                  reorderTab(current.id, -1);
-                }
-                if (event.altKey && event.key === "ArrowRight") {
-                  event.preventDefault();
-                  reorderTab(current.id, 1);
-                }
-              }}
             >
               <span className="app-dot" aria-hidden="true" />
               {current.title}

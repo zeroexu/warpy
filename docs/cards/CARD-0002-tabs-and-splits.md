@@ -331,13 +331,31 @@ Veredicto: **rechazar** (`outcome=rechazar`). Un hallazgo real:
   recibido).
 - **Gate:** `check --full` verde — 55 Vitest, 11 Rust, **10 journeys**, cobertura 98.99 %.
 
+## Verificación independiente (ronda 6, 2026-12-06)
+
+Sobre `cec99d4`. Veredicto: **rechazar**. Un hallazgo real:
+
+- **D10 — el atajo de reordenar no era global.** Con el foco en la terminal, `Alt+←` no
+  reordenaba y **se escribía como secuencia de escape** (`ESC[1;3D`) en la sesión. El listener
+  estaba en el botón de la pestaña, así que solo funcionaba tras enfocarlo. El journey forzaba
+  ese foco y por eso no lo veía.
+
+## Reparación (ronda 7, 2026-12-06)
+
+- **Reordenar es un atajo de ventana** (listener en `keydown` con `capture`, antes que xterm).
+  Binding `Ctrl+Shift+PageUp/PageDown` (el de terminales; `Alt+←` choca con readline en bash).
+- **AC-9 ejecuta el atajo desde el `textbox` de la terminal** y afirma: nuevo orden, títulos sin
+  duplicados, la pestaña activa conserva su salida y **no aparecen secuencias de escape**.
+  **Mutación confirmada:** sin el listener global, el journey falla (`Terminal 3` esperado,
+  `Terminal 2` recibido).
+
 ## Estado
 
 - **Hecho (rondas 3 y 5):** D2 (una sesión por pane). D3 (journey derivado del criterio, con
   mutación). D4 (límite del núcleo + `rollbackPane`). D5 (AC-7 re-medido con sesiones reales).
   Ronda 4: dividir ya no pierde el scrollback del pane original (`PaneLayer`/`layoutPanes`,
   `ADR/0005`), hay reordenar (AC-9) y cerrar pane (AC-10), y a 320 px no hay overflow (AC-12).
-- **Falta:** ronda 6 de verificación independiente. Pasar a `qa` solo con veredicto `0`
+- **Falta:** ronda 7 de verificación independiente. Pasar a `qa` solo con veredicto `0`
   (mergear) o `2` (revisar).
 - **Archivos tocados (ronda 3):** `src/features/terminal/{TerminalView.tsx,sessions.ts}`,
   `src/features/workspace/{WorkspaceView.tsx,workspace.css,model.ts,model.test.ts}`,
