@@ -20,16 +20,11 @@
 
 ## En curso
 
-- **CARD-0002** (pestañas y splits) **reparada en `wip`**, rama `slice/CARD-0002-panes-tabs`.
-  La ronda 2 la rechazó (D2–D5); la ronda 3 los reparó; la ronda 4 rechazó por el remontaje al
-  dividir, el overflow a 320 px y controles de alcance faltantes; la ronda 5 los reparó. La
-  ronda 5 rechazó por títulos de pestaña derivados del índice (D9); la ronda 6 lo reparó; la
-  ronda 6 rechazó porque reordenar no era global y filtraba escape desde la terminal (D10); la
-  ronda 7 lo reparó (atajo de ventana) pero la verificación rechazó por D11 (el criterio pide
-  `Alt+←/→` y el producto escuchaba otro binding) y D12 (overflow de 2 px a 320 px en
-  español). La ronda 8 reparó ambos y la verificación independiente dio **`0` (mergear)**
-  sobre `54133f7`: los 12 criterios conformes. **Falta el merge a `develop` y pasar la
-  tarjeta a `done`.**
+- **CARD-0002** (pestañas y splits) **`done`**, mergeada a `develop` (2026-12-13). La ronda 8
+  de verificación independiente dio **`0` (mergear)** sobre `54133f7`: los 12 criterios
+  conformes. Las rondas 2–7 destaparon D2–D12 (sesión por pane, journey circular, límite del
+  núcleo, AC-7, remontaje al dividir, títulos de pestaña, atajo global, binding de AC-9 y
+  viewport en español); todas reparadas con mutación confirmada.
   - **D2 (una sola sesión compartida): corregido.** La sesión ahora pertenece al pane
     (`features/terminal/sessions.ts`), todas las pestañas quedan montadas en capas del grid y
     las inactivas usan `visibility: hidden` (`ADR/0004`). Alternar conserva la salida (AC-3) y
@@ -92,15 +87,16 @@ La fábrica sumó el **modelo visual de la slice** y el **cockpit**. Instanciado
 
 ## Próximo paso
 
-**CARD-0002 verificada: `0` (mergear).** Siguiente: integración.
+**No hay slice en curso.** CARD-0002 quedó `done`; siguiente: intake de **CARD-0003a**
+(parser OSC 133).
 
-1. Push de `slice/CARD-0002-panes-tabs` y merge squash a `develop` (o PR, si el CI exige el
-   gate de rama), con mensaje que referencie la tarjeta (`BRANCHING.md` §3).
-2. Pasar la tarjeta a `done` y actualizar `docs/estado.md`.
-3. Intake de **CARD-0003a** (parser OSC 133), que ya tiene `card-check` verde y criterios
-   pendientes de aprobación.
+1. Aprobá los criterios de CARD-0003a: `./scripts/criteria-review CARD-0003a` (advisory);
+   `card-check` ya está verde.
+2. Creá `slice/CARD-0003a-osc133-parser` desde `develop` actualizado.
+3. Implementá el parser en el núcleo: segmentar prompt/comando/salida/exit code sin que la UI
+   parsee bytes.
 
-Evidencia del veredicto:
+Evidencia del cierre de CARD-0002:
 `artifacts/verify/CARD-0002-tabs-and-splits-54133f76a9dd10af98fb9510a97e9c03f31cce6a.json`.
 
 > La ronda 4 sí emitió juicio (rechazar) y la ronda 5 lo reparó. Recordatorio: si una corrida

@@ -1,6 +1,7 @@
 # CARD-0002: Pestañas y splits
 
-> **Slice:** wip · **Aprobada:** sí · **Rama:** `slice/CARD-0002-panes-tabs`
+> **Slice:** done · **Aprobada:** sí · **Rama:** `slice/CARD-0002-panes-tabs` (mergeada a
+> `develop` el 2026-12-13)
 
 > **Reabierta el 2026-12-05.** La verificación ronda 2 (con `scripts/verify`) **rechazó**:
 > las pestañas no crean sesión propia. Los criterios AC-2, AC-3 y AC-5 **no** estaban
@@ -384,7 +385,8 @@ primero, después el fix**; mutación confirmada contra `1619561`.
   (ronda 8)».
 - **Verificación ronda 8:** `0` (**mergear**) sobre `54133f7`; los 12 criterios conformes.
   Evidencia: `artifacts/verify/CARD-0002-tabs-and-splits-54133f76a9dd10af98fb9510a97e9c03f31cce6a.json`.
-- **Falta:** merge a `develop` (squash, `BRANCHING.md` §3) y tarjeta a `done` (WIP limit 1).
+- **Hecho (cierre):** verificación `0` y merge squash a `develop` (2026-12-13). Tarjeta
+  `done`; la rama `slice/CARD-0002-panes-tabs` queda como historial.
 - **Archivos tocados (ronda 8):** `src/features/workspace/WorkspaceView.tsx`,
   `src/app/app.css`, `tests/fixtures/journey.ts`, `tests/journeys/{tabs,splits}.spec.ts`.
 - **Archivos tocados (ronda 3):** `src/features/terminal/{TerminalView.tsx,sessions.ts}`,
