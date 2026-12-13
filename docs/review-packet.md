@@ -778,6 +778,19 @@ Firma: verificador independiente · 2026-12-06 · tip `1619561`.
 `./scripts/check --full` → **verde** (exit 0): 55 Vitest, 11 Rust, **11 journeys**,
 cobertura global **98.99 %**, `operated=100.0`. Log: `artifacts/verify/d11-d12-check.log`.
 
+## Verificación (ronda 8)
+
+`./scripts/verify CARD-0002-tabs-and-splits --model moonshotai/kimi-k3.1-pro --max-turns 90`
+sobre `54133f7` → **`0` (mergear)**. Los 12 criterios conformes; exploratoria independiente sin
+defectos en tabs, splits, límites y viewport. Evidencia:
+`artifacts/verify/CARD-0002-tabs-and-splits-54133f76a9dd10af98fb9510a97e9c03f31cce6a.json`.
+
+Limitaciones declaradas por el verificador: AC-7 no re-medido (se validó el procedimiento y
+los números de `docs/memory.md`); webview con `VITE_IPC=fake`, no binario Tauri (deuda ya
+declarada); el log no emite cobertura del diff (deuda de instrumentación del render).
+
 ## Decisión
 
-Pendiente: ronda 8 de verificación independiente (`scripts/verify`).
+- [x] **Mergear** (veredicto `0`).
+
+Firma: verificador independiente · 2026-12-13 · tip `54133f7`.
