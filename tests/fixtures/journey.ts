@@ -1,6 +1,7 @@
 import { test as base, expect, type Page } from "@playwright/test";
 
 import en from "../../src/i18n/locales/en.json" with { type: "json" };
+import es from "../../src/i18n/locales/es.json" with { type: "json" };
 
 // Fixture de invariantes (O2). Todo journey hereda estos checks sin escribirlos.
 // Contrato: JOURNEYS.md §5.
@@ -31,9 +32,12 @@ export const test = base.extend<JourneyOptions>({
   allowConsoleErrors: [[], { option: true }],
   allowFailedRequests: [[], { option: true }],
   // Playwright exige destructuring como primer argumento del fixture.
-  // eslint-disable-next-line no-empty-pattern
-  t: async ({}, use) => {
-    await use((key: string) => resolveKey(en, key));
+  // Los selectores se resuelven en el idioma del contexto del test (`test.use({ locale })`),
+  // igual que los detecta la app por `navigator.language`.
+  t: async ({ locale }, use) => {
+    const lang = (locale ?? "en").split("-")[0];
+    const source = lang === "es" ? es : en;
+    await use((key: string) => resolveKey(source, key));
   },
 
   page: async ({ page, allowConsoleErrors, allowFailedRequests }, use, testInfo) => {

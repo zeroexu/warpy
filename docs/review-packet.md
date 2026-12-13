@@ -656,3 +656,128 @@ Evidencia: `artifacts/verify/exploratory-14b9255/before-reorder.png` y
   operado y oráculo faltante. Carril: humano.
 
 Firma: verificador independiente · 2026-12-06 · tip `14b9255`.
+
+---
+
+# CARD-0002 — Ronda 7 de verificación (2026-12-06)
+
+## Intención y entrada
+
+- Verificar pestañas y splits contra los doce AC aprobados, sin confiar en la explicación del autor.
+- Tip verificado: `161956154433f3529a8584eaba1b308f8e18912b`; `HEAD` coincide.
+- Al iniciar no había cambios tracked; sólo `.commandcode/taste/` sin versionar.
+- Diff contra `develop`: 43 archivos, +3587/−104. Incluye la feature, tests, ADR y también soporte/documentación
+  de fábrica y tarjetas futuras; no se encontró una nueva frontera de proceso/PTY en la UI.
+- Evidencia aportada: `artifacts/verify/CARD-0002-tabs-and-splits-161956154433f3529a8584eaba1b308f8e18912b.check.log`.
+  `check --full` sale 0: 55 Vitest, 11 Rust unit, 2 arquitectura, 1 contract PTY, 10 journeys,
+  cobertura total 98,99 % líneas / 88 % ramas y `operated=100.0`. No se repitió el gate por indicación
+  de `docs/prompts/verifier.md`.
+
+## Journeys contra criterios
+
+- AC-1: invariantes unitarios de última pestaña y foco único presentes.
+- AC-2/AC-3: dos panes/sesiones y separación de `hola`/`dos` al alternar, con aserciones de estado.
+- AC-4: split e independencia de salidas; también conserva la salida original al dividir (parte de AC-11).
+- AC-5: la pestaña restante sigue respondiendo tras cerrar la otra.
+- AC-6: llega a 12, rechaza la siguiente y libera el slot al cerrar; hay pruebas específicas del error en el borde.
+- AC-8: opera resize de ventana y separador con valores 50→60→80; los tests del modelo cubren rutas anidadas.
+- AC-9: **no conforme**. El journey sustituyó el `Alt+←/Alt+→` aprobado por
+  `Ctrl+Shift+PageUp/PageDown` (`tests/journeys/tabs.spec.ts:134-146`).
+- AC-10: cierra el pane enfocado y comprueba salida y respuesta del restante; también ejercita colapso de AC-11.
+- AC-12: el recorrido está en el test rotulado AC-8 de `splits.spec.ts:95-125`, pero sólo corre con
+  `en-US`; la operación en español reproduce overflow y un control fuera del viewport.
+- `playwright.config.ts:14` declara `retries: 0`; los caminos revisados tienen O1.
+
+## Operación y exploratoria
+
+Instancia Vite efímera en `127.0.0.1:4311`, `VITE_IPC=fake`, navegador Chrome 158 en sesión aislada.
+Objetivo previo: probar el atajo aprobado desde la terminal y bordes de recarga, unicode, entrada vacía,
+viewport e idioma, sin repetir caminos ya operados salvo una sospecha concreta.
+
+- **D11 reproducido dos veces:** segunda pestaña activa, `echo foco`, foco en el textbox y `Alt+←`:
+  el orden queda `[Terminal 1, Terminal 2]` y la salida incorpora `ESC[1;3D`.
+  `Ctrl+Shift+PageUp` sí reordena como control; `Alt+→` tampoco lo hace e incorpora `ESC[1;3C`.
+- **D12 reproducido:** a 320×640, con 10 pestañas y split, `clientWidth=320`, `scrollWidth=322`,
+  «Dividir abajo» llega a x=321,97. También ocurrió con dos pestañas sin split.
+- Control de idioma: el mismo escenario en inglés produjo `overflow=0` y el último control en x=308.
+- Tras una sospecha concreta se corrió sólo el journey de viewport reutilizando 4311: **pasa en Chromium
+  `en-US`**. Esto no cubre el fallo operado en español. No se usó bypass del lock de Vite.
+- Recarga: reset a una pestaña, permitido por la tarjeta. En una línea sin escapes,
+  `echo ñandú ✓ 你好` conservó exactamente la línea unicode; Enter vacío añadió un prompt sin errores.
+- Capturas: `artifacts/verify/exploratory-1619561/screenshots/`.
+
+## Defectos
+
+### D11 — AC-9 exige Alt+flechas, pero el producto escucha otro binding
+
+- Criterio: `docs/cards/CARD-0002-tabs-and-splits.md:66-67`.
+- Implementación: `src/features/workspace/WorkspaceView.tsx:79-89` exige `ctrlKey && shiftKey` y sólo
+  atiende `PageUp/PageDown`.
+- Resultado operado: las teclas aprobadas no reordenan y su secuencia llega a la sesión.
+- El journey cambió la entrada al binding implementado, en vez de ejercitar el criterio.
+- Check que lo habría atrapado: `Alt+←` y `Alt+→` desde el textbox, afirmando orden, activa, salida
+  y ausencia de `ESC[1;3D`/`ESC[1;3C`.
+
+### D12 — AC-12 falla a 320 px con el locale español
+
+- Repro y medidas arriba; captura `ac12-10-tabs-split-320.png`.
+- `src/app/app.css:16-18` oculta `.app-rail` en la media query, pero la regla posterior `:21-25`
+  restablece `display:flex`. «Explorador» amplía la pista respecto de «Explorer» y desborda el documento.
+- `playwright.config.ts:26` fija `en-US`; no hay recorrido equivalente con `es`.
+- Check requerido: a 320 px, en español, con 10 pestañas y split, exigir `scrollWidth <= clientWidth`
+  y todas las cajas de crear/cerrar/dividir dentro del viewport.
+
+## Riesgo, cobertura y limitaciones
+
+- Cambio reversible; los dos defectos afectan flujos aprobados y escapan al gate actual. Carril: humano.
+- AC-7 no se re-midió según el presupuesto del verificador. `docs/memory.md:27-28,50-53` documenta
+  release, compositing off, seis procesos bash, 234,2 MB PSS y ≈15,8 MB marginales: cumple 400/30.
+- La evidencia no emite cobertura del diff; no se puede afirmar su umbral. La deuda de instrumentación
+  del render ya estaba declarada. La cobertura global del log sí es parseable.
+- Se operó la webview con el fake declarado; no el binario Tauri nativo, deuda abierta en la tarjeta.
+- No se grabó video porque `ffmpeg` no está instalado. No hubo bloqueos de permisos.
+
+## Decisión
+
+- [ ] Mergear
+- [ ] Revisar
+- [x] **Rechazar** por D11 (AC-9) y D12 (AC-12). No se editó código ni tarjeta.
+
+Firma: verificador independiente · 2026-12-06 · tip `1619561`.
+
+---
+
+# CARD-0002 — Ronda 8 (reparación de la ronda 7, 2026-12-13)
+
+> D11 y D12 reparados con el orden del runbook: journey primero (fallando), después el fix,
+> mutación confirmada.
+
+## Cambio
+
+- `src/features/workspace/WorkspaceView.tsx`: el listener global de captura atiende `Alt+←/→`
+  (criterio aprobado de AC-9) además de `Ctrl+Shift+PageUp/PageDown` (alias de terminales).
+  Ambos `preventDefault`/`stopPropagation`, así xterm no recibe el escape.
+- `src/app/app.css`: `.app-rail` se declara antes de la media query. La regla posterior de
+  misma especificidad volvía a `display:flex` y anulaba el colapso en viewports angostos.
+- `tests/fixtures/journey.ts`: `t` resuelve los selectores desde la locale del contexto
+  (`test.use({ locale })`), como los detecta la app por `navigator.language`.
+- `tests/journeys/tabs.spec.ts`: AC-9 ejecuta `Alt+←` y `Alt+→` desde el `textbox`, afirma
+  orden, título, activa, salida y ausencia de `ESC[1;3D`/`ESC[1;3C`; conserva el alias.
+- `tests/journeys/splits.spec.ts`: AC-12 en español (`locale: "es-ES"`), a 320 px con 10
+  pestañas y split: `scrollWidth <= clientWidth` y controles dentro del viewport.
+
+## Mutación (rojo antes del fix)
+
+`artifacts/mutation/d11-d12-before-fix.log`, contra `1619561`:
+
+- AC-9: `Expected "Terminal 3", Received "Terminal 2"` — `Alt+←` no reordenaba.
+- AC-12 español: `overflow = 2` (esperado ≤ 0).
+
+## Gate
+
+`./scripts/check --full` → **verde** (exit 0): 55 Vitest, 11 Rust, **11 journeys**,
+cobertura global **98.99 %**, `operated=100.0`. Log: `artifacts/verify/d11-d12-check.log`.
+
+## Decisión
+
+Pendiente: ronda 8 de verificación independiente (`scripts/verify`).

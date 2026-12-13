@@ -7,17 +7,6 @@
   color: var(--color-text);
 }
 
-/* En viewports angostos la barra fija (14 rem) se sale del ancho: la colapsamos. */
-@media (width <= 40rem) {
-  .app {
-    grid-template-columns: 1fr;
-  }
-
-  .app-rail {
-    display: none;
-  }
-}
-
 .app-rail {
   grid-row: 1 / 2;
   display: flex;
@@ -26,6 +15,18 @@
   padding: var(--space-4);
   background: var(--color-surface);
   border-right: var(--border-hairline) solid var(--color-border);
+}
+
+/* En viewports angostos la barra fija (14 rem) se sale del ancho: la colapsamos.
+   Esta regla va después de `.app-rail`: misma especificidad, gana la última. */
+@media (width <= 40rem) {
+  .app {
+    grid-template-columns: 1fr;
+  }
+
+  .app-rail {
+    display: none;
+  }
 }
 
 .app-brand {

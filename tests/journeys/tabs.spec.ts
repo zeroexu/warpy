@@ -131,8 +131,8 @@ test("AC-9: reordenar desde la terminal conserva títulos, sesiones y no filtra 
     .toContain("\nfoco\n");
   await expect(ui.inputs.first()).toBeFocused();
 
-  // Ctrl+Shift+PageUp mueve la pestaña activa (la 3.ª) una posición a la izquierda.
-  await page.keyboard.press("Control+Shift+PageUp");
+  // El criterio aprobado es `Alt+←` desde la terminal (no solo desde el botón).
+  await page.keyboard.press("Alt+ArrowLeft");
 
   await expect(ui.tabs.nth(1)).toHaveText(before[2]);
   const after = [await titleOf(0), await titleOf(1), await titleOf(2)];
@@ -143,7 +143,17 @@ test("AC-9: reordenar desde la terminal conserva títulos, sesiones y no filtra 
   await expect(ui.tabs.nth(1)).toHaveAttribute("aria-selected", "true");
   const output = (await ui.outputs.first().textContent()) ?? "";
   expect(output).toContain("\nfoco\n");
-  expect(output).not.toMatch(/\[1;3D|\[1;5/);
+  expect(output).not.toMatch(/\[1;3D|\[1;3C/);
+
+  // `Alt+→` la devuelve a la posición original, también fuera de la sesión.
+  await page.keyboard.press("Alt+ArrowRight");
+  await expect(ui.tabs.nth(2)).toHaveText(before[2]);
+  await expect(ui.tabs.nth(2)).toHaveAttribute("aria-selected", "true");
+
+  // El alias `Ctrl+Shift+PageUp` (atajo de terminales) sigue disponible.
+  await page.keyboard.press("Control+Shift+PageUp");
+  await expect(ui.tabs.nth(1)).toHaveText(before[2]);
+  expect((await ui.outputs.first().textContent()) ?? "").not.toMatch(/\[1;3D|\[1;3C/);
 });
 
 test("AC-10: cerrar un pane individual libera solo ese pane", async ({ page, t }) => {

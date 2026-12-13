@@ -124,3 +124,40 @@ test("AC-8: con viewport angosto los controles quedan dentro y sin overflow", as
     expect(box!.x + box!.width).toBeLessThanOrEqual(320);
   }
 });
+
+// AC-12 en el locale que el usuario opera: «Explorador» es más ancho que «Explorer» y
+// destapó overflow a 320 px. El recorrido se escribe en español, no se asume inglés.
+test.describe("AC-12 en español", () => {
+  test.use({ locale: "es-ES" });
+
+  test("AC-12: a 320 px en español no hay overflow y los controles quedan dentro", async ({
+    page,
+    t,
+  }) => {
+    await gotoReady(page);
+    const ui = workspace(page, t);
+
+    // La app resolvió el idioma del contexto: los selectores son los del español.
+    await expect(page.locator("html")).toHaveAttribute("lang", "es");
+
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (let index = 1; index < 10; index += 1) {
+      await ui.newTab.click();
+    }
+    await expect(ui.tabs).toHaveCount(10);
+    await ui.splitRight.click();
+    await expect(page.locator(".workspace-pane-layer[data-active] .terminal-pane")).toHaveCount(2);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, "sin overflow horizontal en español").toBeLessThanOrEqual(0);
+
+    for (const control of [ui.newTab, ui.closeTab, ui.splitRight, ui.splitDown]) {
+      const box = await control.boundingBox();
+      expect(box, "el control debe estar visible").not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+    }
+  });
+});

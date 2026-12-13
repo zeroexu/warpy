@@ -92,8 +92,9 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   afirmar que el otro sigue respondiendo sin heredar la salida.
 - AC-11 → `tests/journeys/splits.spec.ts` — escribir antes de dividir y afirmar que la salida
   del pane original sigue visible **después** del split.
-- AC-12 → `tests/journeys/splits.spec.ts` — viewport 320 px, 10 pestañas y un split: sin
-  overflow horizontal y controles alcanzables.
+- AC-12 → `tests/journeys/splits.spec.ts` — viewport 320 px, 10 pestañas y un split, en
+  inglés **y en español** (`test.use({ locale: "es-ES" })`): sin overflow horizontal y
+  controles alcanzables.
 - AC-1 y AC-6 (unit/contract del límite) viven además en Vitest; AC-7 es manual con
   `docs/memory.md`.
 
@@ -349,14 +350,42 @@ Sobre `cec99d4`. Veredicto: **rechazar**. Un hallazgo real:
   **Mutación confirmada:** sin el listener global, el journey falla (`Terminal 3` esperado,
   `Terminal 2` recibido).
 
+## Reparación (ronda 8, 2026-12-13)
+
+La ronda 7 rechazó D11 y D12. Se repararon con el orden del runbook: **journeys que fallan
+primero, después el fix**; mutación confirmada contra `1619561`.
+
+1. **Journey AC-9 desde el texto del criterio:** ejecuta `Alt+←` y `Alt+→` con el foco en el
+   `textbox` y afirma orden, título, pestaña activa, conservación de salida y ausencia de
+   `ESC[1;3D`/`ESC[1;3C`. Deja el alias `Ctrl+Shift+PageUp/PageDown` cubierto.
+2. **Journey AC-12 en español:** `test.use({ locale: "es-ES" })`; el fixture `t` resuelve los
+   selectores desde `es.json` según el locale del contexto. A 320 px con 10 pestañas y split
+   exige `scrollWidth <= clientWidth` y las cajas de los controles dentro del viewport.
+3. **Mutación confirmada** (`artifacts/mutation/d11-d12-before-fix.log`): con `1619561`,
+   AC-9 falla (`Expected "Terminal 3", Received "Terminal 2"`) y AC-12 español falla con
+   `overflow = 2`.
+4. **Fix D11:** el listener global de captura atiende `Alt+←/→` además de
+   `Ctrl+Shift+PageUp/PageDown`; ambos hacen `preventDefault`/`stopPropagation` para que xterm
+   no reciba el escape.
+5. **Fix D12:** en `app.css`, la regla base `.app-rail` va antes de la media query. Antes, la
+   regla posterior de misma especificidad volvía a `display:flex` y anulaba el colapso; con
+   «Explorador» el documento desbordaba 2 px.
+6. **Gate:** `./scripts/check --full` → **verde** (exit 0): 55 Vitest, 11 Rust, **11
+   journeys**, cobertura global 98.99 %, `operated=100.0`.
+
 ## Estado
 
 - **Hecho (rondas 3 y 5):** D2 (una sesión por pane). D3 (journey derivado del criterio, con
   mutación). D4 (límite del núcleo + `rollbackPane`). D5 (AC-7 re-medido con sesiones reales).
   Ronda 4: dividir ya no pierde el scrollback del pane original (`PaneLayer`/`layoutPanes`,
   `ADR/0005`), hay reordenar (AC-9) y cerrar pane (AC-10), y a 320 px no hay overflow (AC-12).
-- **Falta:** ronda 7 de verificación independiente. Pasar a `qa` solo con veredicto `0`
+- **Hecho (ronda 8):** D11 (AC-9 ahora responde a `Alt+←/→` desde la terminal, sin filtrar
+  escape) y D12 (sin overflow a 320 px en español, con journey propio). Ver § «Reparación
+  (ronda 8)».
+- **Falta:** ronda 8 de verificación independiente. Pasar a `qa` solo con veredicto `0`
   (mergear) o `2` (revisar).
+- **Archivos tocados (ronda 8):** `src/features/workspace/WorkspaceView.tsx`,
+  `src/app/app.css`, `tests/fixtures/journey.ts`, `tests/journeys/{tabs,splits}.spec.ts`.
 - **Archivos tocados (ronda 3):** `src/features/terminal/{TerminalView.tsx,sessions.ts}`,
   `src/features/workspace/{WorkspaceView.tsx,workspace.css,model.ts,model.test.ts}`,
   `src/shared/ipc/{terminal.ts,terminal.test.ts,terminal.native.test.ts}`,

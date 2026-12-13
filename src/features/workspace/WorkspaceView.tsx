@@ -72,21 +72,26 @@ export function WorkspaceView() {
    * Reordenar pestañas es un atajo **global**: se escucha en captura sobre la ventana para
    * tomar la tecla antes que xterm. Un listener en el botón de la pestaña no alcanza: con el
    * foco en la terminal, `Alt+←` la escribía como secuencia de escape en la sesión.
-   * `Ctrl+Shift+PageUp/PageDown` es el binding de terminales y no choca con readline (`Alt+←`
-   * sí mueve por palabras en bash).
+   * `Alt+←`/`Alt+→` es el atajo aprobado en AC-9; `Ctrl+Shift+PageUp/PageDown` queda como
+   * alias de terminales. Ambos usan `preventDefault` para que xterm no reciba el escape.
    */
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!event.ctrlKey || !event.shiftKey) return;
-      if (event.key === "PageUp") {
-        event.preventDefault();
-        event.stopPropagation();
-        reorderActiveTab(-1);
-      } else if (event.key === "PageDown") {
-        event.preventDefault();
-        event.stopPropagation();
-        reorderActiveTab(1);
-      }
+      const altArrow =
+        event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        (event.key === "ArrowLeft" || event.key === "ArrowRight");
+      const terminalAlias =
+        event.ctrlKey &&
+        event.shiftKey &&
+        (event.key === "PageUp" || event.key === "PageDown");
+      if (!altArrow && !terminalAlias) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      const backwards = event.key === "ArrowLeft" || event.key === "PageUp";
+      reorderActiveTab(backwards ? -1 : 1);
     };
     window.addEventListener("keydown", onKeyDown, { capture: true });
     return () => window.removeEventListener("keydown", onKeyDown, { capture: true });
