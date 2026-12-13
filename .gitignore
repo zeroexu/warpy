@@ -4,6 +4,11 @@ artifacts/
 .commandcode/settings.local.json
 .env
 
+# Salidas de herramientas de test que se regeneran en cada corrida. Sin esto,
+# una verificación posterior encuentra el árbol sucio y la marca como no confiable.
+test-results/
+playwright-report/
+
 # Tauri / Vite
 src-tauri/target/
 dist/

@@ -3,6 +3,18 @@
     "allow": [
       "Shell(./scripts/check)",
       "Shell(./scripts/check --full)",
+      "Shell(./scripts/card-check)",
+      "Shell(./scripts/card-check:*)",
+      "Shell(./scripts/criteria-review)",
+      "Shell(./scripts/criteria-review:*)",
+      "Shell(./scripts/verify)",
+      "Shell(./scripts/verify:*)",
+      "Shell(./scripts/route)",
+      "Shell(./scripts/route:*)",
+      "Shell(./scripts/operated)",
+      "Shell(./scripts/operated:*)",
+      "Shell(./scripts/ratchet)",
+      "Shell(./scripts/ratchet:*)",
       "Shell(make check)",
       "Shell(npx playwright test:*)",
       "Shell(node scripts/report-failures.mjs:*)",
@@ -18,7 +30,20 @@
     "deny": [
       "Shell(git reset --hard*)",
       "Shell(git clean -*)",
+      "Shell(git push --force*)",
+      "Shell(git push -f*)",
       "Edit(.git/**)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "write|edit",
+        "hooks": [
+          { "type": "command", "command": "./.commandcode/hooks/card-check.sh", "timeout": 10 },
+          { "type": "command", "command": "./.commandcode/hooks/criteria-review.sh", "timeout": 60 }
+        ]
+      }
     ]
   }
 }

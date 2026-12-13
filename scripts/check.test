@@ -1,0 +1,110 @@
+#!/usr/bin/env sh
+# Prueba el comando único de verificación. Contrato: QUALITY.md §1 y ADR-0001.
+# Un gate que nunca falla no es un gate: esto verifica que check.sh detecta fallos.
+#
+#   scripts/check.test
+#
+# Sale 0 si el gate distingue verde de rojo; 1 si deja pasar un fallo.
+#
+# Cada caso neutraliza los comandos que NO está probando. Sin eso, un caso "rojo" podría
+# salir rojo por los placeholders del template en vez de por lo que dice probar: un test
+# que acierta por la razón equivocada es un falso positivo disfrazado de cobertura.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+if [ -x "$here/check" ]; then
+  check="$here/check"
+else
+  check="$here/check.sh"
+fi
+
+if [ ! -x "$check" ]; then
+  printf 'check.test: no encuentro el comando de verificación junto a %s\n' "$0" >&2
+  exit 1
+fi
+
+fail=0
+
+expect() {
+  want=$1
+  label=$2
+  shift 2
+  "$@" >/dev/null 2>&1
+  got=$?
+  if [ "$got" -ne "$want" ]; then
+    printf 'FALLO: %s (esperado exit %s, obtuvo %s)\n' "$label" "$want" "$got" >&2
+    fail=1
+  else
+    printf 'ok: %s\n' "$label"
+  fi
+}
+
+# Neutraliza todo, para que el caso aisle el comando que ejercita.
+neutral() {
+  TEST_CMD='true'
+  TYPECHECK_CMD='true'
+  LINT_CMD='true'
+  BUILD_CMD='true'
+  ARCH_CMD='true'
+  COVERAGE_CMD="printf 'lines=87.4\nbranches=74.1\n'"
+  export TEST_CMD TYPECHECK_CMD LINT_CMD BUILD_CMD ARCH_CMD COVERAGE_CMD
+}
+
+# Todos los comandos reales verdes y cobertura parseable: debe salir 0.
+green() {
+  neutral
+  "$check"
+}
+
+# Un test roto: debe salir distinto de 0, y por el test, no por otra cosa.
+red_test() {
+  neutral
+  TEST_CMD='false' "$check"
+}
+
+# La cobertura corre pero no imprime el bloque: es un falso verde y debe fallar.
+green_but_unparseable_coverage() {
+  neutral
+  COVERAGE_CMD='true' "$check"
+}
+
+# El JSON de Jest/Vitest SÍ es evidencia válida (QUALITY.md §3.4): no debe fallar.
+json_coverage() {
+  neutral
+  COVERAGE_CMD="printf '%s\n' '{\"total\": {\"lines\":{\"total\":87,\"covered\":86,\"skipped\":0,\"pct\":98.85},\"branches\":{\"pct\":89.7}}}'" \
+    "$check"
+}
+
+# La cobertura falla: debe propagar el fallo.
+red_coverage() {
+  neutral
+  COVERAGE_CMD='false' "$check"
+}
+
+# Un placeholder sin reemplazar: debe fallar (el proyecto no está cableado).
+placeholder() {
+  neutral
+  TEST_CMD='<test command>' "$check"
+}
+
+# Un argumento desconocido: debe salir 2.
+bad_arg() {
+  neutral
+  "$check" --no-existe
+}
+
+expect 0 'todo verde sale 0' green
+expect 1 'un test roto falla' red_test
+expect 1 'cobertura que no imprime bloque falla (QUALITY.md §3.4)' green_but_unparseable_coverage
+expect 0 'el JSON de Jest/Vitest es evidencia válida (§3.4)' json_coverage
+expect 1 'cobertura que sale distinto de 0 falla' red_coverage
+expect 1 'un placeholder sin reemplazar falla' placeholder
+expect 2 'un argumento desconocido sale 2' bad_arg
+
+if [ "$fail" -ne 0 ]; then
+  printf '\ncheck.test: FALLÓ\n' >&2
+  exit 1
+fi
+
+printf '\ncheck.test: OK\n'
+exit 0

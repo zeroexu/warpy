@@ -10,6 +10,9 @@ React + xterm.js + portable-pty; perfil `CONVENTIONS/tauri.md`.
 
 - Leer `ARCHITECTURE.md`, `CONVENTIONS/tauri.md`, `FACTORY.md`, `SLICING.md` y `QUALITY.md`
   antes de tocar código.
+- **Hay trabajo abierto: CARD-0002 en `wip`.** Antes de empezar, leé
+  `docs/prompts/notas-card-0002.md`: es el traspaso de la sesión que la rechazó, con el repro,
+  la causa y el orden de reparación.
 - Antes de implementar: una slice con criterios de aceptación **aprobados**.
 - Verificar con `./scripts/check` (o `make check`). Un solo comando, verde o rojo.
 - Si la slice tiene superficie operable, `./scripts/check --full` y un journey por criterio
@@ -17,6 +20,18 @@ React + xterm.js + portable-pty; perfil `CONVENTIONS/tauri.md`.
 - No se cierra una slice sin evidencia (comando, resultado, sha, bundle de fallo).
 - Recuperar el contexto con `docs/estado.md` o el `## Estado` de la tarjeta.
 - Una decisión estructural se registra en `ADR/` **antes** de implementarla.
+- Verificar una slice con `./scripts/verify <CARD> --model <otro modelo>` (`docs/verify.md`):
+  corre `check --full` y luego un verificador independiente. Sale 0 mergear, 1 rechazar,
+  2 revisar, 3 no verificable.
+- Antes de aprobar criterios, corré `./scripts/criteria-review <CARD>` (`docs/criteria-review.md`):
+  es advisory y avisa si un criterio no es verificable en el nivel que declara.
+- Para ordenar la cola de `qa`, corré `./scripts/route --card <CARD>` (`docs/route.md`):
+  sugiere carril `auto`/`muestreo`/`humano` según el riesgo. No decide el merge.
+- La superficie operada la calcula `./scripts/check --full` (`docs/operated.md`), no se
+  escribe a mano.
+- Si usás carriles, registrá cada slice en `docs/ratchet.jsonl` con
+  `./scripts/ratchet record …`; el escalón se deriva de ahí (`docs/ratchet.md`). No edites
+  `docs/lanes.md` sin evidencia: `./scripts/ratchet check` lo detecta.
 
 ## Reglas duras
 

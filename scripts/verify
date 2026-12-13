@@ -1,0 +1,254 @@
+#!/usr/bin/env sh
+# Verificador headless. Contrato: QUALITY.md §6 y FACTORY.md §3.
+# Copiar a scripts/verify y dar permiso de ejecución.
+#
+#   scripts/verify <CARD>                 verifica una slice
+#   scripts/verify <CARD> --dry-run       muestra lo que haría, sin llamar al modelo
+#
+# El orden es deliberado: primero el gate determinista, después el juicio.
+#
+#   1. Exige árbol limpio y registra el sha: la evidencia tiene que corresponder a un
+#      commit, no a un working tree sucio (verifier.md: "Evidencia").
+#   2. Corre `check --full`. Si es rojo, el veredicto es `rechazar` sin gastar tokens:
+#      un diff que no pasa el gate no necesita juicio.
+#   3. Sólo entonces llama a `cmd -p` con un modelo distinto, que compara los journeys
+#      contra los criterios y escribe el veredicto.
+#   4. Verifica que el modelo no haya tocado el árbol (verifier.md: "No edites código").
+#
+# Permisos: en headless, `cmd -p` bloquea shell y escrituras salvo `--yolo`; no hay
+# `allow` que lo habilite. Por eso este script usa `--yolo` y las barreras viven en
+# `deny`, que gana incluso sobre yolo. Ver `docs/verify.md` §Barreras.
+#
+# Salida:
+#   0  mergear
+#   1  rechazar
+#   2  revisar (escalada a humano)
+#   3  no verificable (check rojo, modelo sin veredicto, error de ejecución, árbol sucio)
+#
+# Variables:
+#   VERIFY_RUNNER    binario headless              (default: cmd)
+#   VERIFY_MODEL     modelo del verificador        (default: el de la sesión)
+#   VERIFY_MAX_TURNS tope de turnos del verificador (default: 40)
+#   VERIFY_PROMPT    playbook del verificador      (default: docs/prompts/verifier.md)
+#   CHECK_CMD        comando de verificación       (default: ./scripts/check)
+#   VERIFY_ARTIFACTS directorio de evidencia       (default: artifacts/verify)
+set -u
+
+CARD_ARG=""
+MODEL="${VERIFY_MODEL:-}"
+MAX_TURNS="${VERIFY_MAX_TURNS:-40}"
+RUNNER="${VERIFY_RUNNER:-cmd}"
+PROMPT_DOC="${VERIFY_PROMPT:-docs/prompts/verifier.md}"
+CHECK_CMD="${CHECK_CMD:-./scripts/check}"
+ARTIFACTS="${VERIFY_ARTIFACTS:-artifacts/verify}"
+DRY=0
+SKIP_CHECK=0
+
+usage() {
+  cat <<'EOF'
+uso: scripts/verify <CARD> [opciones]
+
+  <CARD>           id o ruta de la tarjeta (docs/cards/<CARD>.md o una ruta)
+
+opciones:
+  --model <m>      modelo del verificador (distinto al del worker)
+  --max-turns <n>  tope de turnos del verificador (default 40)
+  --skip-check     no corre `check --full` antes del juicio (no recomendado)
+  --dry-run        muestra el plan sin ejecutar nada
+  -h, --help       esta ayuda
+
+sale 0 mergear · 1 rechazar · 2 revisar · 3 no verificable
+EOF
+}
+
+die() {
+  printf 'verify: %s\n' "$*" >&2
+  exit 3
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    --dry-run) DRY=1 ;;
+    --skip-check) SKIP_CHECK=1 ;;
+    --model)
+      [ "$#" -ge 2 ] || die "--model requiere un valor"
+      MODEL=$2
+      shift
+      ;;
+    --model=*) MODEL=${1#--model=} ;;
+    --max-turns)
+      [ "$#" -ge 2 ] || die "--max-turns requiere un valor"
+      MAX_TURNS=$2
+      shift
+      ;;
+    --max-turns=*) MAX_TURNS=${1#--max-turns=} ;;
+    --) shift; break ;;
+    -*) die "opción desconocida: $1 (usá --help)" ;;
+    *)
+      [ -z "$CARD_ARG" ] || die "argumento de más: $1"
+      CARD_ARG=$1
+      ;;
+  esac
+  shift
+done
+
+[ -n "$CARD_ARG" ] || { usage >&2; exit 2; }
+
+case "$CARD_ARG" in
+  */*) [ -f "$CARD_ARG" ] || die "no existe la tarjeta: $CARD_ARG"
+       CARD=$CARD_ARG ;;
+  *)
+    if [ -f "docs/cards/$CARD_ARG.md" ]; then
+      CARD="docs/cards/$CARD_ARG.md"
+    elif [ -f "$CARD_ARG" ]; then
+      CARD=$CARD_ARG
+    elif [ -f "docs/cards/$CARD_ARG" ]; then
+      CARD="docs/cards/$CARD_ARG"
+    else
+      die "no encuentro la tarjeta: docs/cards/$CARD_ARG.md"
+    fi
+    ;;
+esac
+
+[ -f "$PROMPT_DOC" ] || die "falta el playbook del verificador: $PROMPT_DOC"
+
+CARD_BASE=$(basename "$CARD" .md)
+SHA=$(git rev-parse --verify HEAD 2>/dev/null || printf 'unknown')
+
+# La evidencia tiene que corresponder al commit, no a un árbol sucio. Se toleran las
+# salidas que el propio verificador produce (taste, artefactos y el paquete) y los
+# artefactos de build que el gate genera al correr (bytecode, cachés).
+ALLOWED_DIRTY='^(\.commandcode/taste/|artifacts/|docs/review-packet\.md|__pycache__/|\.pytest_cache/|\.mypy_cache/|\.ruff_cache/|node_modules/|\.venv/|target/|dist/|coverage/|\.coverage)'
+dirty_paths() {
+  [ -n "$(git rev-parse --git-dir 2>/dev/null)" ] || return 0
+  git status --porcelain 2>/dev/null | cut -c4- | grep -Ev "$ALLOWED_DIRTY" || true
+}
+
+BEFORE_DIRTY=$(dirty_paths)
+
+if [ -n "$BEFORE_DIRTY" ]; then
+  printf 'verify: el árbol tiene cambios sin commitear:\n' >&2
+  printf '%s\n' "$BEFORE_DIRTY" | sed 's/^/  /' >&2
+  die 'la evidencia no correspondería al sha; commiteá o usá un checkout limpio'
+fi
+
+printf 'verify: tarjeta %s\n' "$CARD"
+printf 'verify: sha %s\n' "$SHA"
+if [ -n "$MODEL" ]; then
+  printf 'verify: modelo %s\n' "$MODEL"
+else
+  printf 'verify: modelo (el de la sesión)\n'
+fi
+
+if [ "$DRY" -eq 1 ]; then
+  printf '\n[--dry-run] correría:\n'
+  [ "$SKIP_CHECK" -eq 1 ] || printf '  %s --full\n' "$CHECK_CMD"
+  printf '  %s -p --yolo --output-format json --max-turns %s' "$RUNNER" "$MAX_TURNS"
+  [ -n "$MODEL" ] && printf ' --model %s' "$MODEL"
+  printf ' < prompt\n'
+  exit 0
+fi
+
+mkdir -p "$ARTIFACTS"
+BASE="$ARTIFACTS/$CARD_BASE-$SHA"
+VERDICT_FILE="$BASE.verdict.json"
+CHECK_LOG="$BASE.check.log"
+
+# Escribe la evidencia y sale con el código de salida.
+#
+#   emit <outcome> <reason> <code> [verdict]
+#
+# `outcome` es la categoría real del resultado (mergear|revisar|rechazar|error). `verdict` es
+# el valor que queda en el campo `verdict` del JSON y por defecto es igual a `outcome`. Cuando
+# el resultado NO es un juicio del modelo sino un error de ejecución (sin cuota, sin turnos,
+# sin veredicto, árbol sucio) se llama `emit error … 3 no-verificable`: el JSON dice
+# `"verdict":"no-verificable"` y `"outcome":"error"`. Antes decía `"verdict":"rechazar"` con
+# exit 3 por un límite de uso del proveedor, y un problema de cuota se leía como un rechazo
+# técnico de la slice.
+emit() {
+  outcome=$1
+  reason=$2
+  code=$3
+  verdict=${4:-$outcome}
+  printf '{\n  "card": "%s",\n  "sha": "%s",\n  "check": "%s",\n  "verdict": "%s",\n  "outcome": "%s",\n  "runnerExit": %s,\n  "reason": "%s",\n  "generatedAt": "%s"\n}\n' \
+    "$CARD" "$SHA" "$CHECK_RESULT" "$verdict" "$outcome" "$RUNNER_RC" "$reason" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$BASE.json"
+  printf '\nverify: %s — %s\n' "$outcome" "$reason"
+  if [ "$verdict" != "$outcome" ]; then
+    printf 'verify: NO es un juicio sobre la slice: el verificador no llegó a emitirlo.\n'
+  fi
+  printf 'verify: evidencia en %s\n' "$BASE.json"
+  exit "$code"
+}
+
+CHECK_RESULT='omitido'
+RUNNER_RC='null'
+if [ "$SKIP_CHECK" -eq 0 ]; then
+  printf '\n== check --full ==\n'
+  # Sin pipe: en `cmd | tee` el `if` miraría el exit de tee, no del check, y un gate
+  # rojo se leería como verde. Se captura el exit del comando y después se muestra.
+  sh -c "$CHECK_CMD --full" >"$CHECK_LOG" 2>&1
+  CHECK_RC=$?
+  cat "$CHECK_LOG"
+  if [ "$CHECK_RC" -ne 0 ]; then
+    CHECK_RESULT='rojo'
+    emit rechazar 'check --full en rojo: no hay juicio que dar sobre un gate rojo' 1
+  fi
+  CHECK_RESULT='verde'
+fi
+
+PROMPT_FILE="$BASE.prompt.txt"
+printf '%s\n' \
+  'Sos el verificador independiente de esta slice. No la implementaste y no confiás en el autor.' \
+  '' \
+  "Leé y cumplí al pie de la letra: $PROMPT_DOC" \
+  "Tarjeta: $CARD" \
+  "Sha verificado: $SHA" \
+  "Salida de \`$CHECK_CMD --full\`: $CHECK_LOG" \
+  '' \
+  'Compará los journeys contra los criterios de aceptación, no contra el código.' \
+  'Si hay superficie operable, operá el flujo: correr el journey no es leerlo.' \
+  'No edites código ni la tarjeta. No muevas la tarjeta. No uses --force.' \
+  'Si no podés verificar algo, decilo explícitamente; no lo des por bueno.' \
+  '' \
+  "Escribí el veredicto en $VERDICT_FILE con exactamente esta forma:" \
+  '{"verdict":"mergear|revisar|rechazar","summary":"<una línea>","findings":["<hallazgo>"],"lane":"<categoría>"}' \
+  'Usá `mergear` sólo si todos los criterios se cumplen. `revisar` si hay una decisión de humano.' \
+  '`rechazar` si un criterio no se cumple o hay un defecto real.' \
+  'Tu respuesta final debe ser una sola línea con el veredicto.' >"$PROMPT_FILE"
+
+printf '\n== verificador ==\n'
+set -- -p --yolo --output-format json --max-turns "$MAX_TURNS" --skip-onboarding
+[ -n "$MODEL" ] && set -- "$@" --model "$MODEL"
+
+"$RUNNER" "$@" <"$PROMPT_FILE" >"$BASE.ndjson" 2>"$BASE.stderr"
+RUNNER_RC=$?
+
+case "$RUNNER_RC" in
+  0) ;;
+  8) emit error "el verificador no terminó: alcanzó el tope de $MAX_TURNS turnos" 3 no-verificable ;;
+  4) emit error 'el verificador no pudo operar: permiso denegado' 3 no-verificable ;;
+  10) emit error 'el verificador no pudo operar: créditos insuficientes' 3 no-verificable ;;
+  5) emit error "el verificador no pudo operar: límite de uso del proveedor (exit 5); ver $BASE.stderr" 3 no-verificable ;;
+  *) emit error "el verificador falló (exit $RUNNER_RC), no emitió juicio; ver $BASE.stderr" 3 no-verificable ;;
+esac
+
+[ -f "$VERDICT_FILE" ] || emit error 'el verificador no escribió veredicto' 3 no-verificable
+
+VERDICT=$(sed -n 's/.*"verdict"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' "$VERDICT_FILE" | head -n 1)
+
+# El verificador no puede editar código: si lo hizo, el veredicto no se puede confiar.
+AFTER_DIRTY=$(dirty_paths)
+if [ "$AFTER_DIRTY" != "$BEFORE_DIRTY" ]; then
+  printf '\nverify: el verificador modificó el árbol y no debía:\n' >&2
+  printf '%s\n' "$AFTER_DIRTY" | sed 's/^/  /' >&2
+  emit error 'el verificador modificó el árbol; veredicto no confiable' 3 no-verificable
+fi
+
+case "$VERDICT" in
+  mergear) emit mergear 'criterios conformes' 0 ;;
+  revisar) emit revisar 'hay una decisión que un humano debe tomar' 2 ;;
+  rechazar) emit rechazar 'un criterio no se cumple o hay un defecto' 1 ;;
+  *) emit error "veredicto ilegible: '${VERDICT:-vacío}'" 3 no-verificable ;;
+esac

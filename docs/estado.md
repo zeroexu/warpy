@@ -20,23 +20,101 @@
 
 ## En curso
 
-- Nada en vuelo. **CARD-0001** (panel de terminal con PTY real) **cerrada como `done`** y
-  mergeada a `develop` (2026-11-29, `7df9fba`). Ronda 2 conforme: gates y CI verdes, D1/D2/D3
-  mueren, AC-1..AC-4 operados, AC-5 con compositing off (`ADR-0003`, mediana 159.0 MB).
-- **CARD-0002** (pestañas y splits) **aprobada** (2026-11-29): `Slice: todo · Aprobada: sí`,
-  tarjeta `docs/cards/CARD-0002-tabs-and-splits.md`. Sin rama todavía.
+- **CARD-0002** (pestañas y splits) **`done`**, mergeada a `develop` (2026-12-13). La ronda 8
+  de verificación independiente dio **`0` (mergear)** sobre `54133f7`: los 12 criterios
+  conformes. Las rondas 2–7 destaparon D2–D12 (sesión por pane, journey circular, límite del
+  núcleo, AC-7, remontaje al dividir, títulos de pestaña, atajo global, binding de AC-9 y
+  viewport en español); todas reparadas con mutación confirmada.
+  - **D2 (una sola sesión compartida): corregido.** La sesión ahora pertenece al pane
+    (`features/terminal/sessions.ts`), todas las pestañas quedan montadas en capas del grid y
+    las inactivas usan `visibility: hidden` (`ADR/0004`). Alternar conserva la salida (AC-3) y
+    cerrar libera solo su sesión (AC-5).
+  - **D3 (journey circular): corregido.** `tests/journeys/tabs.spec.ts` se reescribió desde el
+    criterio; su mutación se confirmó contra el código viejo (`artifacts/mutation/`).
+  - **D4 (límite en la UI): corregido.** El `TooManySessions` lo impone el núcleo (doble IPC y
+    adaptador nativo); la UI deshace el pane rechazado con `rollbackPane`, sin pane fantasma.
+  - **D5 (AC-7): re-medido con sesiones reales.** 1 terminal 156.2 MB; 6 terminales con
+    scrollback lleno 242.4 MB; marginal ≈17.2 MB (≤ 30). Ver `docs/memory.md`.
+  - **Gate:** `./scripts/check --full` verde (55 Vitest, 11 Rust, 10 journeys, cobertura
+    98.99 %, `operated=100.0`).
+  - **Ronda 5:** dividir/colapsar ya no remonta el pane (`PaneLayer`, `ADR/0005`, AC-11); hay
+    reordenar (AC-9) y cerrar pane (AC-10); a 320 px no hay overflow (AC-12).
+  - **Ronda 6:** el título de pestaña se fija al crear y no depende de la posición; reordenar
+    no duplica nombres (D9, AC-9 endurecido con mutación).
+  - **Ronda 7:** reordenar es un atajo de ventana (`Ctrl+Shift+PageUp/Down`) que funciona desde
+    la terminal sin filtrar escape (D10, AC-9 endurecido con mutación).
+  - **Ronda 8:** AC-9 responde al binding aprobado `Alt+←/→` desde el `textbox` (alias
+    `Ctrl+Shift+PageUp/Down` conservado) y AC-12 tiene journey a 320 px en español
+    (`test.use({ locale: "es-ES" })`). Mutación confirmada contra `1619561`
+    (`artifacts/mutation/d11-d12-before-fix.log`); `check --full` verde (11 journeys).
+- **CARD-0001** (panel de terminal con PTY real) **`done`**, mergeada a `develop`
+  (2026-11-29, `7df9fba`). Ronda 2 conforme: D1/D2/D3 mueren, AC-1..AC-4 operados, AC-5 con
+  compositing off (`ADR/0003`, 159.0 MB).
+
+## Fábrica sincronizada (2026-12-05)
+
+El repo `~/Github/software-factory` avanzó con tres fixes que la sincronización con warpy
+destapó (`b16d7eb`). Estado en este repo:
+
+- **Ya presentes y verdes:** los scripts `check`, `card-check`, `operated`, `verify`, `route`,
+  `ratchet` y `criteria-review` coinciden con las plantillas nuevas. `check` acepta el JSON de
+  Jest/Vitest y lee el exit real de la cobertura (no el de `tee`); `operated` solo cuenta
+  slices **cerradas** y reporta las abiertas aparte. `JOURNEYS.md` tiene el nivel `manual`.
+- **Sincronizado en esta sesión** (huecos que quedaban):
+  - `docs/card.md`: `manual` y `métrica` en el enum de nivel/oráculo.
+  - `.commandcode/commands/hito.md`: paso `criteria-review` por tarjeta antes de aprobar.
+  - `docs/check.md`: sección de `card-check` y `check.test`, y contrato de cobertura con JSON.
+  - `.commandcode/hooks/criteria-review.sh` + cableado en `settings.json` (advisory).
+- **Pendiente de sincronizar** (menor, no bloquea): el `bootstrap.sh` de la fábrica tiene un
+  cambio de `.gitignore` sin commitear (`test-results/`, `playwright-report/`, `.vite/`).
+
+### Sincronización 2026-12-13
+
+La fábrica sumó el **modelo visual de la slice** y el **cockpit**. Instanciado en warpy:
+
+- `docs/card.md`: sección `## Modelo` (contextos, reusa, flujo, API, navegación y boceto
+  Mermaid), advisory y omitible.
+- `.commandcode/commands/{hito,next}.md`: pasos de `## Modelo` y recorte con
+  `/cockpit . 8787 1420 --card <tarjeta>`.
+- `.commandcode/commands/cockpit.md` y `.commandcode/commands/bootstrap.md` (con
+  `<FACTORY_REPO>` resuelto a `~/Github/software-factory`). El pendiente de `bootstrap.md`
+  queda cerrado.
+- `src/design/stylelint.config.mjs`: se permite BEM (`selector-class-pattern`), como documenta
+  `CONVENTIONS/ui-web.md`.
+- Ya estaban al día: `.gitignore` (`test-results/`, `playwright-report/`, `.vite/`),
+  `playwright.config.ts` (el reporte HTML ya vive fuera de `outputDir`) y los scripts
+  `check`/`card-check`/`verify`/`operated`/`ratchet`/`route`/`criteria-review`.
 
 ## Próximo paso
 
-- Abrir `slice/CARD-0002-panes-tabs` desde `develop` (ya con el intake mergeado) e implementar
-  los 8 AC de la tarjeta: modelo de panes, crear/cambiar/cerrar pestaña, splits, límite de 12,
-  PSS de 6 pestañas ≤ 400 MB y ≤ 30 MB marginal, resize por pane.
-- Deudas declaradas, no bloquean:
-  - Deuda de **cobertura del diff** de CARD-0001 (~3.4 %), aceptada por el humano el
-    2026-11-29; atacar en una slice de testing (tests de `TerminalPane` e IPC).
+**No hay slice en curso.** CARD-0002 quedó `done`; siguiente: intake de **CARD-0003a**
+(parser OSC 133).
+
+1. Aprobá los criterios de CARD-0003a: `./scripts/criteria-review CARD-0003a` (advisory);
+   `card-check` ya está verde.
+2. Creá `slice/CARD-0003a-osc133-parser` desde `develop` actualizado.
+3. Implementá el parser en el núcleo: segmentar prompt/comando/salida/exit code sin que la UI
+   parsee bytes.
+
+Evidencia del cierre de CARD-0002:
+`artifacts/verify/CARD-0002-tabs-and-splits-54133f76a9dd10af98fb9510a97e9c03f31cce6a.json`.
+
+> La ronda 4 sí emitió juicio (rechazar) y la ronda 5 lo reparó. Recordatorio: si una corrida
+> muere por cuota o por tope de turnos, `scripts/verify` registra `"outcome":"error"` /
+> `"verdict":"no-verificable"`, no `rechazar` (`docs/verify.md`).
+
+**Alcance partido en tarjetas de una sola intención** (`SLICING.md` §1), escritas y con
+`card-check` verde; faltan aprobación de criterios (`todo`) y `criteria-review` (usa modelo):
+
+- `CARD-0003a` (parser OSC 133, núcleo) → `CARD-0003b` (bloques en la UI).
+- `CARD-0004a` (política de atención, núcleo) → `CARD-0004b` (badges y aviso del sistema).
+- `CARD-0005` (`warpy notify`, socket local y hooks).
+- `CARD-0006`/`CARD-0007` (árbol de archivos, editor) siguen en el roadmap sin intake.
+
+Deudas declaradas, no bloquean:
+  - Cobertura del diff estructural en UI React (CARD-0001 y CARD-0002); atacar en una slice de
+    testing (component tests + journey instrumentation).
   - Journey del binario nativo (Tauri WebDriver) — slice de infraestructura de test.
-- AC-7 de CARD-0002 es la medición de 6 pestañas pendiente de `docs/memory.md`; se hace en esa
-  slice.
 
 ## Definición de hecho
 
@@ -49,7 +127,8 @@ explícitamente y se registra como deuda con dueño.
 ## Pendiente / fuera de alcance
 
 - Journey del binario nativo (Tauri WebDriver) — deuda de infraestructura de test.
-- Escenarios de memoria de 6 pestañas y salida grande (CARD-0002+).
+- Escenario de salida grande (10 MB) medido cualitativamente en CARD-0001; falta medirlo de
+  forma numérica como escenario de `docs/memory.md`.
 - Cobertura Rust (`cargo llvm-cov`).
 - Firma y empaquetado (`.deb`, AppImage) — fase de distribución.
 
@@ -63,6 +142,10 @@ explícitamente y se registra como deuda con dueño.
   determinante es el **compositing**: con compositing on **182.3 MB** (`:0`) / ~198.6 MB
   (`Xephyr`) → no cumple; con `WEBKIT_DISABLE_COMPOSITING_MODE=1` **~156–157 MB** → cumple.
   El delta está en `WebKitWebProcess`. No lo explica la versión de WebKit.
+- 2026-11-29, CARD-0002 (pestañas/splits) en release con compositing off, 3 corridas:
+  **1 terminal idle 161.8 MB** · **6 terminales con scrollback lleno (2.100 líneas c/u)
+  187.2–188.1 MB** · **costo marginal ~5.1–5.2 MB por terminal**. Presupuesto de `ADR/0002`:
+  ≤ 400 MB y ≤ 30 MB marginal → cumple con margen.
 - Detalle y desglose: `docs/memory.md`.
 
 ## Entorno

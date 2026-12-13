@@ -41,7 +41,7 @@ Debe cumplir:
 - <explícitamente excluido>
 
 ## Criterios de aceptación
-- [ ] AC-1 (nivel: <unit|render|contract|journey> · oráculo: <estado|invariante|visual>) <resultado observable>
+- [ ] AC-1 (nivel: <unit|render|contract|journey|manual> · oráculo: <estado|invariante|visual|métrica>) <resultado observable>
 - [ ] AC-2 (nivel: <...> · oráculo: <...>) <resultado observable>
 
 ## Journeys
