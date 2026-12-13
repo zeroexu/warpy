@@ -382,8 +382,9 @@ primero, después el fix**; mutación confirmada contra `1619561`.
 - **Hecho (ronda 8):** D11 (AC-9 ahora responde a `Alt+←/→` desde la terminal, sin filtrar
   escape) y D12 (sin overflow a 320 px en español, con journey propio). Ver § «Reparación
   (ronda 8)».
-- **Falta:** ronda 8 de verificación independiente. Pasar a `qa` solo con veredicto `0`
-  (mergear) o `2` (revisar).
+- **Verificación ronda 8:** `0` (**mergear**) sobre `54133f7`; los 12 criterios conformes.
+  Evidencia: `artifacts/verify/CARD-0002-tabs-and-splits-54133f76a9dd10af98fb9510a97e9c03f31cce6a.json`.
+- **Falta:** merge a `develop` (squash, `BRANCHING.md` §3) y tarjeta a `done` (WIP limit 1).
 - **Archivos tocados (ronda 8):** `src/features/workspace/WorkspaceView.tsx`,
   `src/app/app.css`, `tests/fixtures/journey.ts`, `tests/journeys/{tabs,splits}.spec.ts`.
 - **Archivos tocados (ronda 3):** `src/features/terminal/{TerminalView.tsx,sessions.ts}`,

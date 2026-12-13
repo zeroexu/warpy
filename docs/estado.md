@@ -27,7 +27,9 @@
   ronda 6 rechazó porque reordenar no era global y filtraba escape desde la terminal (D10); la
   ronda 7 lo reparó (atajo de ventana) pero la verificación rechazó por D11 (el criterio pide
   `Alt+←/→` y el producto escuchaba otro binding) y D12 (overflow de 2 px a 320 px en
-  español). La ronda 8 reparó ambos. **Falta la ronda 8 de verificación independiente.**
+  español). La ronda 8 reparó ambos y la verificación independiente dio **`0` (mergear)**
+  sobre `54133f7`: los 12 criterios conformes. **Falta el merge a `develop` y pasar la
+  tarjeta a `done`.**
   - **D2 (una sola sesión compartida): corregido.** La sesión ahora pertenece al pane
     (`features/terminal/sessions.ts`), todas las pestañas quedan montadas en capas del grid y
     las inactivas usan `visibility: hidden` (`ADR/0004`). Alternar conserva la salida (AC-3) y
@@ -90,14 +92,16 @@ La fábrica sumó el **modelo visual de la slice** y el **cockpit**. Instanciado
 
 ## Próximo paso
 
-**CARD-0002 está reparada y en `wip`.** Siguiente: ronda 8 de verificación independiente.
+**CARD-0002 verificada: `0` (mergear).** Siguiente: integración.
 
-```sh
-./scripts/verify CARD-0002-tabs-and-splits --model moonshotai/kimi-k3.1-pro --max-turns 90
-```
+1. Push de `slice/CARD-0002-panes-tabs` y merge squash a `develop` (o PR, si el CI exige el
+   gate de rama), con mensaje que referencie la tarjeta (`BRANCHING.md` §3).
+2. Pasar la tarjeta a `done` y actualizar `docs/estado.md`.
+3. Intake de **CARD-0003a** (parser OSC 133), que ya tiene `card-check` verde y criterios
+   pendientes de aprobación.
 
-Pasar a `qa` solo con veredicto `0` (mergear) o `2` (revisar). **No mergear en `rechazar`.** Si
-sale `0`, mergear a `develop`; después, intake de **CARD-0003a**.
+Evidencia del veredicto:
+`artifacts/verify/CARD-0002-tabs-and-splits-54133f76a9dd10af98fb9510a97e9c03f31cce6a.json`.
 
 > La ronda 4 sí emitió juicio (rechazar) y la ronda 5 lo reparó. Recordatorio: si una corrida
 > muere por cuota o por tope de turnos, `scripts/verify` registra `"outcome":"error"` /
