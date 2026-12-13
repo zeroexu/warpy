@@ -19,6 +19,24 @@
 - <explícitamente excluido>
 - <explícitamente excluido>
 
+## Modelo
+
+> Omitila si la slice no cambia un proceso, un endpoint ni la navegación. El boceto es
+> intención, no evidencia: los criterios y journeys siguen mandando (`SLICING.md` §3).
+
+- Contextos: <contexto, contexto>
+- Reusa: <comandos, casos de uso o entidades que ya existen>
+- Flujo: <entrada → handler → caso de uso → colaboradores>
+- API: <qué agrega o cambia>
+- Navegación: <ruta → pantalla, si aplica>
+
+### Boceto
+
+```mermaid
+flowchart LR
+  entrada --> handler --> caso_de_uso --> colaborador
+```
+
 ## Criterios de aceptación
 
 Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§2).

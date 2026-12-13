@@ -25,7 +25,9 @@
   dividir, el overflow a 320 px y controles de alcance faltantes; la ronda 5 los reparó. La
   ronda 5 rechazó por títulos de pestaña derivados del índice (D9); la ronda 6 lo reparó; la
   ronda 6 rechazó porque reordenar no era global y filtraba escape desde la terminal (D10); la
-  ronda 7 lo reparó (atajo de ventana). **Falta la ronda 7 de verificación independiente.**
+  ronda 7 lo reparó (atajo de ventana) pero la verificación rechazó por D11 (el criterio pide
+  `Alt+←/→` y el producto escuchaba otro binding) y D12 (overflow de 2 px a 320 px en
+  español). La ronda 8 reparó ambos. **Falta la ronda 8 de verificación independiente.**
   - **D2 (una sola sesión compartida): corregido.** La sesión ahora pertenece al pane
     (`features/terminal/sessions.ts`), todas las pestañas quedan montadas en capas del grid y
     las inactivas usan `visibility: hidden` (`ADR/0004`). Alternar conserva la salida (AC-3) y
@@ -44,6 +46,10 @@
     no duplica nombres (D9, AC-9 endurecido con mutación).
   - **Ronda 7:** reordenar es un atajo de ventana (`Ctrl+Shift+PageUp/Down`) que funciona desde
     la terminal sin filtrar escape (D10, AC-9 endurecido con mutación).
+  - **Ronda 8:** AC-9 responde al binding aprobado `Alt+←/→` desde el `textbox` (alias
+    `Ctrl+Shift+PageUp/Down` conservado) y AC-12 tiene journey a 320 px en español
+    (`test.use({ locale: "es-ES" })`). Mutación confirmada contra `1619561`
+    (`artifacts/mutation/d11-d12-before-fix.log`); `check --full` verde (11 journeys).
 - **CARD-0001** (panel de terminal con PTY real) **`done`**, mergeada a `develop`
   (2026-11-29, `7df9fba`). Ronda 2 conforme: D1/D2/D3 mueren, AC-1..AC-4 operados, AC-5 con
   compositing off (`ADR/0003`, 159.0 MB).
@@ -62,13 +68,29 @@ destapó (`b16d7eb`). Estado en este repo:
   - `.commandcode/commands/hito.md`: paso `criteria-review` por tarjeta antes de aprobar.
   - `docs/check.md`: sección de `card-check` y `check.test`, y contrato de cobertura con JSON.
   - `.commandcode/hooks/criteria-review.sh` + cableado en `settings.json` (advisory).
-- **Pendiente de sincronizar** (menor, no bloquea): `.commandcode/commands/bootstrap.md`
-  (la fábrica lo tiene; warpy se creó sin él), y el `bootstrap.sh` de la fábrica tiene un
+- **Pendiente de sincronizar** (menor, no bloquea): el `bootstrap.sh` de la fábrica tiene un
   cambio de `.gitignore` sin commitear (`test-results/`, `playwright-report/`, `.vite/`).
+
+### Sincronización 2026-12-13
+
+La fábrica sumó el **modelo visual de la slice** y el **cockpit**. Instanciado en warpy:
+
+- `docs/card.md`: sección `## Modelo` (contextos, reusa, flujo, API, navegación y boceto
+  Mermaid), advisory y omitible.
+- `.commandcode/commands/{hito,next}.md`: pasos de `## Modelo` y recorte con
+  `/cockpit . 8787 1420 --card <tarjeta>`.
+- `.commandcode/commands/cockpit.md` y `.commandcode/commands/bootstrap.md` (con
+  `<FACTORY_REPO>` resuelto a `~/Github/software-factory`). El pendiente de `bootstrap.md`
+  queda cerrado.
+- `src/design/stylelint.config.mjs`: se permite BEM (`selector-class-pattern`), como documenta
+  `CONVENTIONS/ui-web.md`.
+- Ya estaban al día: `.gitignore` (`test-results/`, `playwright-report/`, `.vite/`),
+  `playwright.config.ts` (el reporte HTML ya vive fuera de `outputDir`) y los scripts
+  `check`/`card-check`/`verify`/`operated`/`ratchet`/`route`/`criteria-review`.
 
 ## Próximo paso
 
-**CARD-0002 está reparada y en `wip`.** Siguiente: ronda 4 de verificación independiente.
+**CARD-0002 está reparada y en `wip`.** Siguiente: ronda 8 de verificación independiente.
 
 ```sh
 ./scripts/verify CARD-0002-tabs-and-splits --model moonshotai/kimi-k3.1-pro --max-turns 90
