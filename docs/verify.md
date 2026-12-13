@@ -36,6 +36,21 @@ El orden no es cosmetico: primero lo determinista, después el juicio.
 `3` es distinto de `1` a propósito: «no pude verificar» no es lo mismo que «verifiqué y falla».
 Aplanarlos a un solo rojo es lo que hace que un gate mienta (`QUALITY.md` §6).
 
+Por la misma razón, un **error de ejecución** no se registra como veredicto. El JSON de
+evidencia tiene dos campos:
+
+```json
+{ "verdict": "rechazar" | "revisar" | "mergear" | "no-verificable",
+  "outcome": "rechazar" | "revisar" | "mergear" | "error",
+  "runnerExit": 5 }
+```
+
+Si el runner no llegó a emitir juicio (límite de uso del proveedor `exit 5`, tope de turnos
+`exit 8`, permiso denegado `exit 4`, sin créditos `exit 10`, cualquier otro fallo), el artefacto
+dice `"outcome":"error"` y `"verdict":"no-verificable"`, y la salida lo aclara: *no es un juicio
+sobre la slice*. Antes decía `"verdict":"rechazar"` con exit `3` y un problema de cuota se leía
+como un rechazo técnico del trabajo.
+
 ## Por qué `--yolo` y barreras en `deny`
 
 En modo headless, `cmd -p` **bloquea shell y escrituras por defecto**. `--permission-mode
@@ -86,7 +101,11 @@ importa, que es el de la evidencia (`QUALITY.md` §6).
 5. sin veredicto → no verificable (`3`);
 6. el verificador edita el árbol → no confiable (`3`);
 7. árbol sucio al empezar → no verificable (`3`);
-8. `--dry-run` no escribe artefactos.
+8. `--dry-run` no escribe artefactos;
+9. runner que sale `5`/`8`/`10`/`4` (cuota, turnos, créditos, permiso) → `3`, y el JSON
+   registra `outcome=error` / `verdict=no-verificable`, **nunca** `rechazar`;
+10. control positivo: un `rechazar` real del modelo sigue saliendo `1` y registrándose como
+    `rechazar`.
 
 Un verificador que nunca rechaza no verifica. Si tocás `verify.sh`, corré `./scripts/verify.test`.
 

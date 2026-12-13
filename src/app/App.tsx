@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 
-import { TerminalPane } from "../features/terminal/TerminalPane";
+import { WorkspaceView } from "../features/workspace/WorkspaceView";
 
 export function App() {
   const { t } = useTranslation();
@@ -13,14 +13,7 @@ export function App() {
       </aside>
 
       <main className="app-main">
-        <header className="app-tabs">
-          <div className="app-tab app-tab-active">
-            <span className="app-dot" aria-hidden="true" />
-            {t("app.panel.terminal")}
-          </div>
-        </header>
-
-        <TerminalPane />
+        <WorkspaceView />
       </main>
 
       <footer className="app-status">

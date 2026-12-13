@@ -6,6 +6,7 @@ export default {
     "color-named": "never",
     "function-disallowed-list": ["rgb", "rgba", "hsl", "hsla", "oklch", "oklab"],
     "custom-property-pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$",
+    "selector-class-pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(__[a-z0-9]+(-[a-z0-9]+)*)?(--[a-z0-9]+(-[a-z0-9]+)*)?$",
     "declaration-property-unit-disallowed-list": {
       "font-size": ["px", "em"],
       "/^(margin|padding)(-.*)?$/": ["px", "em"],

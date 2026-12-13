@@ -17,6 +17,18 @@
   border-right: var(--border-hairline) solid var(--color-border);
 }
 
+/* En viewports angostos la barra fija (14 rem) se sale del ancho: la colapsamos.
+   Esta regla va después de `.app-rail`: misma especificidad, gana la última. */
+@media (width <= 40rem) {
+  .app {
+    grid-template-columns: 1fr;
+  }
+
+  .app-rail {
+    display: none;
+  }
+}
+
 .app-brand {
   font-family: var(--font-family-mono);
   font-size: var(--font-lg);
@@ -40,19 +52,40 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
+  min-width: 0;
   padding: var(--space-2) var(--space-3);
   background: var(--color-surface);
   border-bottom: var(--border-hairline) solid var(--color-border);
 }
 
+/* La lista de pestañas se contrae con scroll propio; los controles nunca se van del viewport. */
+.app-tablist {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.app-tab-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .app-tab {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-md);
   font-size: var(--font-sm);
   color: var(--color-text-muted);
+  white-space: nowrap;
 }
 
 .app-tab-active {

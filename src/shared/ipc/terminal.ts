@@ -1,8 +1,21 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+import { MEMORY_BUDGET } from "../memory";
+
 export type SessionId = number;
 export type TerminalState = "running" | "waiting_input" | "done" | "error";
+
+/**
+ * El núcleo rechazó la sesión por límite (`TooManySessions`). La UI no cuenta
+ * sesiones por su cuenta: intenta abrir y muestra este error tal cual.
+ */
+export class TooManySessionsError extends Error {
+  constructor(readonly max: number) {
+    super(`demasiadas sesiones: máximo ${max}`);
+    this.name = "TooManySessionsError";
+  }
+}
 
 export interface SpawnOptions {
   cwd?: string;
@@ -40,16 +53,30 @@ export function shouldUseFakeIpc(): boolean {
   return !("__TAURI_INTERNALS__" in window);
 }
 
+/** Traduce el `CommandError` serializado (`CONVENTIONS/tauri.md` §3) a un error tipado. */
+function translateCommandError(error: unknown): Error {
+  const payload = error as { code?: unknown; detail?: { max?: unknown } } | null;
+  if (payload?.code === "tooManySessions") {
+    const max = typeof payload.detail?.max === "number" ? payload.detail.max : 0;
+    return new TooManySessionsError(max);
+  }
+  return error instanceof Error ? error : new Error(String(error));
+}
+
 function createNativeIpc(): TerminalIpc {
   return {
     async spawn(options) {
-      const response = await invoke<{ sessionId: SessionId }>("terminal_spawn", {
-        cwd: options.cwd ?? null,
-        cols: options.cols,
-        rows: options.rows,
-        shell: options.shell ?? null,
-      });
-      return response.sessionId;
+      try {
+        const response = await invoke<{ sessionId: SessionId }>("terminal_spawn", {
+          cwd: options.cwd ?? null,
+          cols: options.cols,
+          rows: options.rows,
+          shell: options.shell ?? null,
+        });
+        return response.sessionId;
+      } catch (error) {
+        throw translateCommandError(error);
+      }
     },
     async write(sessionId, data) {
       await invoke("terminal_write", { sessionId, data });
@@ -83,6 +110,18 @@ export function createTerminalIpc(): TerminalIpc {
   return createNativeIpc();
 }
 
+let sharedIpc: TerminalIpc | null = null;
+
+/**
+ * Instancia única del borde IPC. Las sesiones viven en un solo registro: si la UI y
+ * cada terminal usaran adaptadores distintos, un `spawn` de la UI no existiría para el
+ * `onOutput` del terminal (en el doble fake, cada adaptador tiene su propio mapa).
+ */
+export function getTerminalIpc(): TerminalIpc {
+  sharedIpc ??= createTerminalIpc();
+  return sharedIpc;
+}
+
 /** PTY simulado para journeys: resuelve `echo`, `exit` y el eco de línea. */
 export function createFakeTerminalIpc(): TerminalIpc {
   const sessions = new Map<SessionId, FakeSession>();
@@ -96,6 +135,9 @@ export function createFakeTerminalIpc(): TerminalIpc {
 
   return {
     async spawn() {
+      if (sessions.size >= MEMORY_BUDGET.maxSessions) {
+        throw new TooManySessionsError(MEMORY_BUDGET.maxSessions);
+      }
       nextId += 1;
       sessions.set(nextId, new FakeSession(nextId));
       return nextId;

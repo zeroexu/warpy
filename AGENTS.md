@@ -10,6 +10,9 @@ React + xterm.js + portable-pty; perfil `CONVENTIONS/tauri.md`.
 
 - Leer `ARCHITECTURE.md`, `CONVENTIONS/tauri.md`, `FACTORY.md`, `SLICING.md` y `QUALITY.md`
   antes de tocar código.
+- **Hay trabajo abierto: CARD-0002 en `wip`.** Antes de empezar, leé
+  `docs/prompts/notas-card-0002.md`: es el traspaso de la sesión que la rechazó, con el repro,
+  la causa y el orden de reparación.
 - Antes de implementar: una slice con criterios de aceptación **aprobados**.
 - Verificar con `./scripts/check` (o `make check`). Un solo comando, verde o rojo.
 - Si la slice tiene superficie operable, `./scripts/check --full` y un journey por criterio

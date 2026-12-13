@@ -155,19 +155,35 @@ BASE="$ARTIFACTS/$CARD_BASE-$SHA"
 VERDICT_FILE="$BASE.verdict.json"
 CHECK_LOG="$BASE.check.log"
 
-# Escribe la evidencia y sale con el código del veredicto.
+# Escribe la evidencia y sale con el código de salida.
+#
+#   emit <outcome> <reason> <code> [verdict]
+#
+# `outcome` es la categoría real del resultado (mergear|revisar|rechazar|error). `verdict` es
+# el valor que queda en el campo `verdict` del JSON y por defecto es igual a `outcome`. Cuando
+# el resultado NO es un juicio del modelo sino un error de ejecución (sin cuota, sin turnos,
+# sin veredicto, árbol sucio) se llama `emit error … 3 no-verificable`: el JSON dice
+# `"verdict":"no-verificable"` y `"outcome":"error"`. Antes decía `"verdict":"rechazar"` con
+# exit 3 por un límite de uso del proveedor, y un problema de cuota se leía como un rechazo
+# técnico de la slice.
 emit() {
-  verdict=$1
+  outcome=$1
   reason=$2
   code=$3
-  printf '{\n  "card": "%s",\n  "sha": "%s",\n  "check": "%s",\n  "verdict": "%s",\n  "reason": "%s",\n  "generatedAt": "%s"\n}\n' \
-    "$CARD" "$SHA" "$CHECK_RESULT" "$verdict" "$reason" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$BASE.json"
-  printf '\nverify: %s — %s\n' "$verdict" "$reason"
+  verdict=${4:-$outcome}
+  printf '{\n  "card": "%s",\n  "sha": "%s",\n  "check": "%s",\n  "verdict": "%s",\n  "outcome": "%s",\n  "runnerExit": %s,\n  "reason": "%s",\n  "generatedAt": "%s"\n}\n' \
+    "$CARD" "$SHA" "$CHECK_RESULT" "$verdict" "$outcome" "$RUNNER_RC" "$reason" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$BASE.json"
+  printf '\nverify: %s — %s\n' "$outcome" "$reason"
+  if [ "$verdict" != "$outcome" ]; then
+    printf 'verify: NO es un juicio sobre la slice: el verificador no llegó a emitirlo.\n'
+  fi
   printf 'verify: evidencia en %s\n' "$BASE.json"
   exit "$code"
 }
 
 CHECK_RESULT='omitido'
+RUNNER_RC='null'
 if [ "$SKIP_CHECK" -eq 0 ]; then
   printf '\n== check --full ==\n'
   # Sin pipe: en `cmd | tee` el `if` miraría el exit de tee, no del check, y un gate
@@ -211,13 +227,14 @@ RUNNER_RC=$?
 
 case "$RUNNER_RC" in
   0) ;;
-  8) emit rechazar "el verificador no terminó: alcanzó el tope de $MAX_TURNS turnos" 3 ;;
-  4) emit rechazar 'el verificador no pudo operar: permiso denegado' 3 ;;
-  10) emit rechazar 'el verificador no pudo operar: créditos insuficientes' 3 ;;
-  *) emit rechazar "el verificador falló (exit $RUNNER_RC); ver $BASE.stderr" 3 ;;
+  8) emit error "el verificador no terminó: alcanzó el tope de $MAX_TURNS turnos" 3 no-verificable ;;
+  4) emit error 'el verificador no pudo operar: permiso denegado' 3 no-verificable ;;
+  10) emit error 'el verificador no pudo operar: créditos insuficientes' 3 no-verificable ;;
+  5) emit error "el verificador no pudo operar: límite de uso del proveedor (exit 5); ver $BASE.stderr" 3 no-verificable ;;
+  *) emit error "el verificador falló (exit $RUNNER_RC), no emitió juicio; ver $BASE.stderr" 3 no-verificable ;;
 esac
 
-[ -f "$VERDICT_FILE" ] || emit rechazar 'el verificador no escribió veredicto: no verificable' 3
+[ -f "$VERDICT_FILE" ] || emit error 'el verificador no escribió veredicto' 3 no-verificable
 
 VERDICT=$(sed -n 's/.*"verdict"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' "$VERDICT_FILE" | head -n 1)
 
@@ -226,12 +243,12 @@ AFTER_DIRTY=$(dirty_paths)
 if [ "$AFTER_DIRTY" != "$BEFORE_DIRTY" ]; then
   printf '\nverify: el verificador modificó el árbol y no debía:\n' >&2
   printf '%s\n' "$AFTER_DIRTY" | sed 's/^/  /' >&2
-  emit rechazar 'el verificador modificó el árbol; veredicto no confiable' 3
+  emit error 'el verificador modificó el árbol; veredicto no confiable' 3 no-verificable
 fi
 
 case "$VERDICT" in
   mergear) emit mergear 'criterios conformes' 0 ;;
   revisar) emit revisar 'hay una decisión que un humano debe tomar' 2 ;;
   rechazar) emit rechazar 'un criterio no se cumple o hay un defecto' 1 ;;
-  *) emit rechazar "veredicto ilegible: '${VERDICT:-vacío}'" 3 ;;
+  *) emit error "veredicto ilegible: '${VERDICT:-vacío}'" 3 no-verificable ;;
 esac

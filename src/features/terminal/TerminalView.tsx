@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
@@ -6,18 +6,18 @@ import "@xterm/xterm/css/xterm.css";
 
 import { MEMORY_BUDGET, clampScrollback } from "../../shared/memory";
 import {
-  createTerminalIpc,
+  getTerminalIpc,
   type SessionId,
-  type TerminalIpc,
   type TerminalState,
 } from "../../shared/ipc/terminal";
 import { ScrollbackBuffer } from "./scrollback";
+import { ensureSession } from "./sessions";
 
+const MIRROR_LINES = 400;
 const PANE_MIN_REM = 8;
 const PANE_MAX_REM = 48;
 const PANE_START_REM = 24;
 const PANE_STEP_REM = 4;
-const MIRROR_LINES = 400;
 
 function readTerminalTheme() {
   const styles = getComputedStyle(document.documentElement);
@@ -30,24 +30,49 @@ function readTerminalTheme() {
   };
 }
 
-export function TerminalPane() {
+interface TerminalViewProps {
+  /** Identidad del pane: define la sesión, que vive mientras el pane exista. */
+  pane: string;
+  /** La pestaña está activa; solo el pane enfocado de la pestaña activa recibe foco. */
+  active: boolean;
+  focused: boolean;
+  onFocusPane: () => void;
+  /** El núcleo rechazó la sesión (p. ej. `TooManySessions`): el workspace deshace el pane. */
+  onSpawnError?: (pane: string, error: unknown) => void;
+  onStateChange?: (state: TerminalState) => void;
+}
+
+/**
+ * Una terminal (xterm + sesión PTY). Un pane = una instancia = una sesión.
+ * La sesión vive en el registro por `pane`, no en el montaje: alternar de pestaña
+ * conserva la salida y un remontaje de `StrictMode` no abre una sesión de más.
+ */
+export function TerminalView({
+  pane,
+  active,
+  focused,
+  onFocusPane,
+  onSpawnError,
+  onStateChange,
+}: TerminalViewProps) {
   const { t } = useTranslation();
   const hostRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | null>(null);
-  const sessionRef = useRef<SessionId | null>(null);
   const mirrorRef = useRef(new ScrollbackBuffer(MIRROR_LINES));
   const tRef = useRef(t);
   tRef.current = t;
+  const shouldFocusRef = useRef(active && focused);
+  shouldFocusRef.current = active && focused;
 
-  const ipc = useMemo<TerminalIpc>(() => createTerminalIpc(), []);
   const [state, setState] = useState<TerminalState>("running");
-  const [paneRem, setPaneRem] = useState(PANE_START_REM);
   const [mirror, setMirror] = useState("");
+  const [paneRem, setPaneRem] = useState(PANE_START_REM);
 
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
 
+    const ipc = getTerminalIpc();
     const terminal = new Terminal({
       scrollback: clampScrollback(MEMORY_BUDGET.scrollbackLines),
       cursorBlink: true,
@@ -62,24 +87,31 @@ export function TerminalPane() {
     terminalRef.current = terminal;
 
     let disposed = false;
+    let sessionId: SessionId | null = null;
     const unlisten: Array<() => void> = [];
 
     const dataSubscription = terminal.onData((data) => {
-      const id = sessionRef.current;
-      if (id !== null) void ipc.write(id, data);
+      if (sessionId !== null) void ipc.write(sessionId, data);
     });
     const resizeSubscription = terminal.onResize(({ cols, rows }) => {
-      const id = sessionRef.current;
-      if (id !== null) void ipc.resize(id, cols, rows);
+      if (sessionId !== null) void ipc.resize(sessionId, cols, rows);
     });
 
     void (async () => {
-      const id = await ipc.spawn({ cols: terminal.cols, rows: terminal.rows });
-      if (disposed) {
-        void ipc.close(id);
+      let id: SessionId;
+      try {
+        id = await ensureSession(pane, () => ({
+          cols: terminal.cols,
+          rows: terminal.rows,
+        }));
+      } catch (error) {
+        if (!disposed) onSpawnError?.(pane, error);
         return;
       }
-      sessionRef.current = id;
+      // La sesión sobrevive al desmontaje (vive en el registro). Si el componente
+      // ya no está, no hay a quién escribirle: el pane fue deshecho.
+      if (disposed) return;
+      sessionId = id;
 
       unlisten.push(
         await ipc.onOutput(id, (chunk) => {
@@ -93,12 +125,14 @@ export function TerminalPane() {
       );
       unlisten.push(
         await ipc.onState(id, (event) => {
-          if (!disposed) setState(event.state);
+          if (disposed) return;
+          setState(event.state);
+          onStateChange?.(event.state);
         }),
       );
 
       terminal.textarea?.setAttribute("aria-label", tRef.current("terminal.input.label"));
-      terminal.focus();
+      if (shouldFocusRef.current) terminal.focus();
     })();
 
     const observer = new ResizeObserver(() => fit.fit());
@@ -110,13 +144,14 @@ export function TerminalPane() {
       dataSubscription.dispose();
       resizeSubscription.dispose();
       for (const stop of unlisten) stop();
-      const id = sessionRef.current;
-      sessionRef.current = null;
-      if (id !== null) void ipc.close(id);
       terminal.dispose();
       terminalRef.current = null;
     };
-  }, [ipc]);
+  }, [pane, onSpawnError, onStateChange]);
+
+  useEffect(() => {
+    if (active && focused) terminalRef.current?.focus();
+  }, [active, focused]);
 
   const onResizerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowUp") {
@@ -130,7 +165,11 @@ export function TerminalPane() {
   };
 
   return (
-    <section className="terminal-pane" aria-label={t("terminal.panel.label")}>
+    <section
+      className="terminal-pane"
+      aria-label={t("terminal.panel.label")}
+      data-focused={(active && focused) || undefined}
+    >
       <div className="terminal-toolbar">
         <span className="terminal-state" data-state={state}>
           {t(`terminal.state.${state}`)}
@@ -141,7 +180,8 @@ export function TerminalPane() {
         className="terminal-viewport"
         ref={hostRef}
         style={{ height: `${paneRem}rem` }}
-        onClick={() => terminalRef.current?.focus()}
+        onClick={onFocusPane}
+        onFocusCapture={onFocusPane}
       />
 
       <div
