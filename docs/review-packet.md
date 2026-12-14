@@ -794,3 +794,32 @@ declarada); el log no emite cobertura del diff (deuda de instrumentación del re
 - [x] **Mergear** (veredicto `0`).
 
 Firma: verificador independiente · 2026-12-13 · tip `54133f7`.
+
+---
+
+# CARD-0008 — Verificación (rondas 1 y 2, 2026-12-14)
+
+## Intención
+
+La terminal debe llenar su pane: al operar la app quedaba un área muerta debajo del
+`terminal-resizer`, porque el viewport de xterm tenía altura fija (24 rem). Se retiró el resizer
+por pane y el viewport usa `flex: 1`. Tarjeta:
+`docs/cards/CARD-0008-terminal-fills-pane.md`.
+
+## Ronda 1 — rechazar
+
+- Tip: `533edc0`. Gate verde (55 Vitest, 11 Rust, 14 journeys, `operated=100`).
+- Hallazgo: AC-3 declaraba independencia de salidas, pero su test solo medía los bordes de los
+  panes; nunca escribía ni afirmaba que la salida de uno no apareciera en el otro.
+- Operación independiente: split horizontal/vertical, separador 50→60, `bottomGap=0` en ambos
+  panes, salidas separadas y conservadas al redimensionar; a 320 px en español sin overflow.
+- Reparación: el journey AC-3 ahora escribe en ambos panes, afirma que las salidas no se cruzan
+  y que el llenado se mantiene.
+
+## Ronda 2 — 0 (mergear)
+
+- Tip: `86d5d0d`. `check --full` verde (14 journeys, `operated=100`).
+- Los 3 criterios conformes. Evidencia:
+  `artifacts/verify/CARD-0008-terminal-fills-pane-86d5d0dee2f2e41b35cb4f17ccb6b259db7f2cd6.json`.
+
+Firma: verificador independiente · 2026-12-14 · tip `86d5d0d`.

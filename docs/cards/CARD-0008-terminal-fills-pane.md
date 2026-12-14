@@ -1,6 +1,7 @@
 # CARD-0008: La terminal llena su pane
 
-> **Slice:** wip · **Aprobada:** sí · **Rama:** `slice/CARD-0008-terminal-fills-pane`
+> **Slice:** done · **Aprobada:** sí · **Rama:** `slice/CARD-0008-terminal-fills-pane`
+> (mergeada a `develop` el 2026-12-14)
 
 > Aprobada por el humano el 2026-12-13 al operar la app: con una terminal quedaba un área
 > muerta debajo del `terminal-resizer`.
@@ -77,13 +78,16 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   salidas pero el test solo medía bordes; se amplió para escribir en ambos panes y afirmar que
   la salida de uno no aparece en el otro (y que el llenado se mantiene). Re-ejecutado:
   `check --full` verde.
+- **Verificación ronda 2 (2026-12-14):** **`0` (mergear)** sobre `86d5d0d`; los 3 criterios
+  conformes. Evidencia:
+  `artifacts/verify/CARD-0008-terminal-fills-pane-86d5d0dee2f2e41b35cb4f17ccb6b259db7f2cd6.json`.
 
 ## Estado
 
 - **Hecho:** viewport llenando el pane; resizer por pane retirado; journeys AC-1/AC-2/AC-3 y
-  soporte de trazabilidad de AC-11.
-- **Falta:** verificación independiente (ronda 2, tras completar el oráculo de AC-3).
-- **Próximo paso:** `./scripts/verify CARD-0008-terminal-fills-pane --model <otro modelo>`.
+  soporte de trazabilidad de AC-11. Verificación ronda 2: `0` (mergear).
+- **Falta:** nada; merge squash a `develop` (2026-12-14).
+- **Próximo paso:** intake de CARD-0003a (parser OSC 133).
 - **Archivos tocados:** `src/features/terminal/{TerminalView.tsx,terminal.css}`,
   `src/i18n/locales/{en,es}.json`, `tests/selectors/{terminal,workspace}.ts`,
   `tests/journeys/{terminal-pane,splits}.spec.ts`,
