@@ -20,6 +20,13 @@
 
 ## En curso
 
+- **CARD-0008** (la terminal llena su pane) **`done`**, mergeada a `develop` (2026-12-14). Al
+  operar la app aparecía un área muerta debajo del `terminal-resizer`: el viewport tenía
+  altura fija (24 rem). Se retiró el resizer por pane (redundante con la ventana y los splits)
+  y el viewport usa `flex: 1`. Los 3 journeys fallan contra `develop` (mutación en
+  `artifacts/mutation/card-0008-before-fix.log`) y pasan con el fix. La verificación ronda 1
+  rechazó porque AC-3 no ejercitaba la independencia de salidas; la ronda 2 dio **`0`
+  (mergear)** sobre `86d5d0d`.
 - **CARD-0002** (pestañas y splits) **`done`**, mergeada a `develop` (2026-12-13). La ronda 8
   de verificación independiente dio **`0` (mergear)** sobre `54133f7`: los 12 criterios
   conformes. Las rondas 2–7 destaparon D2–D12 (sesión por pane, journey circular, límite del
@@ -87,8 +94,8 @@ La fábrica sumó el **modelo visual de la slice** y el **cockpit**. Instanciado
 
 ## Próximo paso
 
-**No hay slice en curso.** CARD-0002 quedó `done`; siguiente: intake de **CARD-0003a**
-(parser OSC 133).
+**No hay slice en curso.** CARD-0008 quedó `done` (verificación ronda 2: `0`). Siguiente:
+intake de **CARD-0003a** (parser OSC 133).
 
 1. Aprobá los criterios de CARD-0003a: `./scripts/criteria-review CARD-0003a` (advisory);
    `card-check` ya está verde.

@@ -124,6 +124,9 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
     aceptada como deuda. Re-medido con el binario final: **159.4 / 159.0 / 159.0 → mediana
     159.0 MB ≤ 180** con entorno limpio. AC-5 **cumple**.
   - Detalle completo en `docs/review-packet.md` § «Ronda 2».
+- **Revisión (CARD-0008, 2026-12-13):** el resizer de altura por pane (`terminal-resizer`) se
+  retiró porque dejaba un área muerta debajo de la terminal; el panel se redimensiona con la
+  ventana y con los separadores de split. El journey de AC-4 sigue rotulado `AC-4`.
 - **Archivos tocados:** `src-tauri/src/{modules/terminal/**,apps/**,lib.rs}`,
   `src-tauri/tests/pty_contract.rs`, `src-tauri/Cargo.toml`, `src/shared/ipc/terminal.ts`,
   `src/features/terminal/**`, `src/app/App.tsx`, `src/main.tsx`, `src/i18n/locales/*.json`,

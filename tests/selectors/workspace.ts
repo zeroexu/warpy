@@ -15,7 +15,6 @@ export function workspace(page: Page, t: (key: string) => string) {
     outputs: page.getByRole("log", { name: t("terminal.output.label") }),
     inputs: page.getByRole("textbox", { name: t("terminal.input.label") }),
     splitHandles: page.getByRole("separator", { name: t("terminal.split.label") }),
-    paneResizers: page.getByRole("separator", { name: t("terminal.resize.label") }),
     error: page.getByRole("alert"),
   };
 }

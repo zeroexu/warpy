@@ -7,6 +7,5 @@ export function terminalPane(page: Page, t: (key: string) => string) {
     panel: page.getByRole("region", { name: t("terminal.panel.label") }),
     input: page.getByRole("textbox", { name: t("terminal.input.label") }),
     output: page.getByRole("log", { name: t("terminal.output.label") }),
-    resizer: page.getByRole("separator", { name: t("terminal.resize.label") }),
   };
 }
