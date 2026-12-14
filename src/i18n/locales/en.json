@@ -41,9 +41,6 @@
     "output": {
       "label": "Terminal output"
     },
-    "resize": {
-      "label": "Resize terminal panel"
-    },
     "state": {
       "running": "Running",
       "waiting_input": "Waiting for input",

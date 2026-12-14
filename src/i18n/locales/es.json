@@ -41,9 +41,6 @@
     "output": {
       "label": "Salida del terminal"
     },
-    "resize": {
-      "label": "Redimensionar el panel del terminal"
-    },
     "state": {
       "running": "En ejecución",
       "waiting_input": "Esperando entrada",

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
@@ -14,10 +14,6 @@ import { ScrollbackBuffer } from "./scrollback";
 import { ensureSession } from "./sessions";
 
 const MIRROR_LINES = 400;
-const PANE_MIN_REM = 8;
-const PANE_MAX_REM = 48;
-const PANE_START_REM = 24;
-const PANE_STEP_REM = 4;
 
 function readTerminalTheme() {
   const styles = getComputedStyle(document.documentElement);
@@ -66,7 +62,6 @@ export function TerminalView({
 
   const [state, setState] = useState<TerminalState>("running");
   const [mirror, setMirror] = useState("");
-  const [paneRem, setPaneRem] = useState(PANE_START_REM);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -153,17 +148,6 @@ export function TerminalView({
     if (active && focused) terminalRef.current?.focus();
   }, [active, focused]);
 
-  const onResizerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setPaneRem((value) => Math.min(PANE_MAX_REM, value + PANE_STEP_REM));
-    }
-    if (event.key === "ArrowDown") {
-      event.preventDefault();
-      setPaneRem((value) => Math.max(PANE_MIN_REM, value - PANE_STEP_REM));
-    }
-  };
-
   return (
     <section
       className="terminal-pane"
@@ -179,21 +163,8 @@ export function TerminalView({
       <div
         className="terminal-viewport"
         ref={hostRef}
-        style={{ height: `${paneRem}rem` }}
         onClick={onFocusPane}
         onFocusCapture={onFocusPane}
-      />
-
-      <div
-        role="separator"
-        tabIndex={0}
-        aria-orientation="horizontal"
-        aria-label={t("terminal.resize.label")}
-        aria-valuemin={PANE_MIN_REM}
-        aria-valuemax={PANE_MAX_REM}
-        aria-valuenow={paneRem}
-        className="terminal-resizer"
-        onKeyDown={onResizerKeyDown}
       />
 
       <div className="terminal-mirror" role="log" aria-label={t("terminal.output.label")}>
