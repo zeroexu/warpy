@@ -73,12 +73,16 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
 - **Fix:** `TerminalView` ya no renderiza `terminal-resizer` ni maneja `paneRem`; el viewport
   usa `flex: 1` con `min-height: 0`. Se retiraron el CSS del resizer, el selector
   `paneResizers` y la clave i18n `terminal.resize.label` (en/es).
+- **Verificación ronda 1 (2026-12-14):** **rechazar**. AC-3 declaraba independencia de
+  salidas pero el test solo medía bordes; se amplió para escribir en ambos panes y afirmar que
+  la salida de uno no aparece en el otro (y que el llenado se mantiene). Re-ejecutado:
+  `check --full` verde.
 
 ## Estado
 
 - **Hecho:** viewport llenando el pane; resizer por pane retirado; journeys AC-1/AC-2/AC-3 y
   soporte de trazabilidad de AC-11.
-- **Falta:** verificación independiente (ronda 1).
+- **Falta:** verificación independiente (ronda 2, tras completar el oráculo de AC-3).
 - **Próximo paso:** `./scripts/verify CARD-0008-terminal-fills-pane --model <otro modelo>`.
 - **Archivos tocados:** `src/features/terminal/{TerminalView.tsx,terminal.css}`,
   `src/i18n/locales/{en,es}.json`, `tests/selectors/{terminal,workspace}.ts`,

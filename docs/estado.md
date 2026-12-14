@@ -25,7 +25,8 @@
   `terminal-resizer`: el viewport tenía altura fija (24 rem). Se retiró el resizer por pane
   (redundante con la ventana y los splits) y el viewport ahora usa `flex: 1`. Los 3 journeys
   fallan contra `develop` (mutación en `artifacts/mutation/card-0008-before-fix.log`) y pasan
-  con el fix; `check --full` verde (14 journeys). **Falta la verificación independiente.**
+  con el fix; `check --full` verde (14 journeys). La verificación ronda 1 rechazó porque AC-3
+  no ejercitaba la independencia de salidas; el journey se amplió. **Falta la ronda 2.**
 - **CARD-0002** (pestañas y splits) **`done`**, mergeada a `develop` (2026-12-13). La ronda 8
   de verificación independiente dio **`0` (mergear)** sobre `54133f7`: los 12 criterios
   conformes. Las rondas 2–7 destaparon D2–D12 (sesión por pane, journey circular, límite del
