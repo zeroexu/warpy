@@ -43,23 +43,50 @@ test("AC-4/AC-11: dividir conserva la salida del original y da dos terminales in
     .not.toContain("\ndos\n");
 });
 
-test("AC-3: en un split cada terminal llena su pane", async ({ page, t }) => {
+test("AC-3: en un split cada terminal llena su pane y las salidas son independientes", async ({
+  page,
+  t,
+}) => {
   await gotoReady(page);
   const ui = workspace(page, t);
 
   await ui.splitRight.click();
   await expect(ui.panels).toHaveCount(2);
 
-  for (let index = 0; index < 2; index += 1) {
-    const panel = ui.panels.nth(index);
-    const host = panel.locator(".terminal-viewport");
-    const pane = await panel.boundingBox();
-    const box = await host.boundingBox();
-    expect(pane, "el pane debe tener caja").not.toBeNull();
-    expect(box, "el viewport debe tener caja").not.toBeNull();
-    // Cada terminal llega al borde inferior de su pane: no hay franja muerta.
-    expect(Math.abs(pane!.y + pane!.height - (box!.y + box!.height))).toBeLessThanOrEqual(2);
-  }
+  const expectFill = async () => {
+    for (let index = 0; index < 2; index += 1) {
+      const panel = ui.panels.nth(index);
+      const host = panel.locator(".terminal-viewport");
+      const pane = await panel.boundingBox();
+      const box = await host.boundingBox();
+      expect(pane, "el pane debe tener caja").not.toBeNull();
+      expect(box, "el viewport debe tener caja").not.toBeNull();
+      // Cada terminal llega al borde inferior de su pane: no hay franja muerta.
+      expect(Math.abs(pane!.y + pane!.height - (box!.y + box!.height))).toBeLessThanOrEqual(2);
+    }
+  };
+
+  await expectFill();
+
+  // Independencia de salidas con el split montado.
+  await typeIn(ui.inputs.nth(0), "echo izquierda");
+  await expect
+    .poll(async () => (await ui.outputs.nth(0).textContent()) ?? "")
+    .toContain("\nizquierda\n");
+  await expect
+    .poll(async () => (await ui.outputs.nth(1).textContent()) ?? "")
+    .not.toContain("\nizquierda\n");
+
+  await typeIn(ui.inputs.nth(1), "echo derecha");
+  await expect
+    .poll(async () => (await ui.outputs.nth(1).textContent()) ?? "")
+    .toContain("\nderecha\n");
+  await expect
+    .poll(async () => (await ui.outputs.nth(0).textContent()) ?? "")
+    .not.toContain("\nderecha\n");
+
+  // Escribir no rompe el llenado: los bordes siguen coincidiendo.
+  await expectFill();
 });
 
 test("AC-8: resize de ventana reacomoda ambos panes", async ({ page, t }) => {
