@@ -823,3 +823,132 @@ por pane y el viewport usa `flex: 1`. Tarjeta:
   `artifacts/verify/CARD-0008-terminal-fills-pane-86d5d0dee2f2e41b35cb4f17ccb6b259db7f2cd6.json`.
 
 Firma: verificador independiente · 2026-12-14 · tip `86d5d0d`.
+
+---
+
+# CARD-0003a — Ronda 1 de verificación (2026-12-15)
+
+## Intención y entrada
+
+- Parser OSC 133 en el núcleo: bloques con comando, salida y exit code, eventos de bloque y
+  degradación sin pérdida cuando no hay marcadores.
+- Tip verificado: `f32e08a50c530996aff6495c0907b1328c891d5b`; `HEAD` coincide.
+- Diff contra `develop`: 10 archivos, +699/−19, dentro de `terminal`, `apps/events.rs`, tests,
+  tarjeta y documentación. No hay cambios tracked sin commitear; sólo `.commandcode/taste/`
+  sin versionar, preexistente.
+- Evidencia aportada: `artifacts/verify/CARD-0003a-osc133-parser-f32e08a50c530996aff6495c0907b1328c891d5b.check.log`.
+  `check --full` sale 0: 55 Vitest, 17 Rust unit, 2 arquitectura, 1 contract PTY, 1 contract
+  OSC 133 y 14 journeys preexistentes. No se repitió el gate por indicación del playbook.
+
+## Criterios contra tests y operación
+
+- No hay superficie operable ni journeys nuevos: los cuatro AC declaran `unit` o `contract`.
+- AC-1 y AC-3 tienen invariantes explícitos para bloques, orden, nonzero y exit ausente. Un
+  probe independiente recorrió además todos los cortes en dos chunks de la secuencia canónica
+  A/B/C/D: todos conservaron un solo bloque con comando, salida y exit correctos.
+- AC-2 tiene asserts de no emitir bloques y reconstruir texto, pero sus entradas son ASCII;
+  no ejercita caracteres UTF-8 partidos por el borde arbitrario de chunks del PTY.
+- AC-4 opera el shell guionizado en un PTY real y registra dos bloques en `SessionObserver`.
+  El contract no observa la emisión Tauri `terminal://block/<id>`; ese borde no se da por
+  verificado.
+
+## Exploratoria y defecto
+
+### D1 — AC-2 corrompe UTF-8 válido partido entre chunks
+
+- Archivo: `src-tauri/src/modules/terminal/domain/osc133.rs:160-168`. Cada fragmento de
+  `FreeOutput` se decodifica por separado con `String::from_utf8_lossy`; no se conservan los
+  bytes incompletos para el chunk siguiente. El test `:334-353` sólo usa ASCII.
+- Repro mínima sobre el parser real: para `text = "hola ñandú ✓ 你好\n"`, ejecutar
+  `push(&text.as_bytes()[..6])` y después `push(&text.as_bytes()[6..])`, y concatenar los
+  `FreeOutput`. El corte deja el primer byte de `ñ` en el primer chunk.
+- Esperado: ningún bloque y texto reconstruido exactamente igual a `text`.
+- Obtenido: ningún bloque, pero `hola ��andú ✓ 你好\n`.
+- El probe recorrió todos los cortes de esa cadena: **8 particiones incorrectas**, todas dentro
+  de caracteres multibyte (`ñ`, `ú`, `✓`, `你`, `好`). Comando ejecutado:
+  `cargo run --offline --quiet --manifest-path "$COMMANDCODE_SCRATCHPAD/osc133_probe/Cargo.toml"`;
+  salida 1. El harness es externo y no modificó el repo.
+- Check que lo habría atrapado: test unitario que recorra cortes dentro de caracteres UTF-8,
+  exija cero bloques y compare todo el `FreeOutput` concatenado con el texto original.
+
+## Cobertura, riesgo y limitaciones
+
+- La evidencia no emite cobertura de líneas/ramas del diff Rust ni una base para el ratchet
+  global de Rust; no se afirma que el umbral de diff se cumpla.
+- La mutación aportada sólo cubre tres comportamientos y no incluye decodificación por chunks.
+- Cambio reversible, núcleo de terminal; categoría `terminal PTY (núcleo + UI)`, carril humano.
+- No hubo bloqueos de permisos. No se editó código ni tarjeta.
+
+## Decisión
+
+- [ ] Mergear
+- [ ] Revisar
+- [x] **Rechazar** por D1: AC-2 exige degradación limpia **sin pérdida** y el parser corrompe
+      texto UTF-8 válido según dónde caiga el corte entre chunks.
+
+Firma: verificador independiente · 2026-12-15 · tip `f32e08a`.
+
+---
+
+# CARD-0003a — Ronda 3 de verificación (2026-12-15)
+
+## Intención y entrada
+
+- Verificar el parser OSC 133 y sus bloques contra AC-1 a AC-4 después de las reparaciones de
+  decodificación UTF-8 streaming y del límite compartido de captura.
+- Tip verificado: `3b1894d2588f4361ae909a97dad0316662a5f748`; `HEAD` coincide.
+- Al iniciar no había cambios tracked; sólo `.commandcode/taste/` sin versionar, preexistente.
+- Diff contra `develop`: 11 archivos, +937/−19, en núcleo `terminal`, eventos Tauri, tests y
+  documentación de la slice. No hay superficie operable ni journeys nuevos.
+- Evidencia aportada: `artifacts/verify/CARD-0003a-osc133-parser-3b1894d2588f4361ae909a97dad0316662a5f748.check.log`.
+  `check --full` sale 0: 55 Vitest, 20 Rust unit, 2 arquitectura, 1 contract PTY, 1 contract
+  OSC 133 y 14 journeys preexistentes. No se repitió el gate según el presupuesto del verificador.
+
+## Criterios y operación independiente
+
+- AC-1: los invariantes aportados exigen un bloque con comando/salida/exit y dos bloques en orden.
+  Un probe externo importó el parser real y recorrió todos los cortes en dos chunks y byte a byte
+  de secuencias canónicas con BEL/ST, Unicode y dos comandos: conforme.
+- AC-2: además de los tests aportados, el probe reconstruyó exactamente `hola ñandú ✓ 你好\n` en
+  todos los cortes y byte a byte, sin bloques. OSC ajenas, OSC 133 desconocidas, secuencias
+  incompletas (incluida una mayor a 8 KiB), controles ANSI, ESC final y entrada vacía no perdieron
+  texto. No se reprodujo D1 de la ronda 1.
+- AC-3: nonzero produjo `failed`; D sin exit y cierre sin D con exit del proceso tuvieron los
+  estados esperados en todas las particiones: conforme.
+- Límite declarado: con 40 KiB de comando y 40 KiB de salida, byte a byte, la captura agregada fue
+  exactamente 64 KiB, con 40 KiB + 24 KiB y `truncated=true`. No se reprodujo D2 de la ronda 2.
+- AC-4: un segundo probe externo construyó una app Wry sin webview, registró listeners Tauri y
+  operó `PTY real -> parser -> TerminalService -> TauriSessionObserver`. Capturó exactamente dos
+  eventos `terminal://block/1`: `echo hola` con salida `hola\r\n`, `exitCode=0`,
+  `status=succeeded`, y `false` con salida vacía, `exitCode=1`, `status=failed`; ambos con
+  `sessionId=1` y `truncated=false`. Esto cubre dinámicamente el borde que las rondas anteriores
+  no habían operado.
+
+Comandos y resultados:
+
+```text
+cargo run --offline --quiet --manifest-path "$COMMANDCODE_SCRATCHPAD/osc133_verify/Cargo.toml"
+OK: particiones AC-1/2/3, fallback, OSC ajenas/incompletas, tope compartido y vacío
+
+CARGO_TARGET_DIR=/home/zeroexu/Github/warpy/src-tauri/target \
+  cargo run --offline --quiet --manifest-path "$COMMANDCODE_SCRATCHPAD/osc133_event_verify/Cargo.toml"
+OK: PTY -> parser -> TerminalService -> Tauri emitió dos terminal://block/1: exit 0 y 1
+```
+
+Los arneses viven fuera del repo, en el scratchpad de la sesión. No se editó código ni tarjeta.
+
+## Cobertura, riesgo y limitaciones
+
+- La evidencia no emite cobertura de líneas/ramas del diff Rust ni una base para el ratchet global
+  de Rust; esos umbrales no quedaron verificados y no se dan por buenos.
+- Cambio reversible, núcleo de terminal; categoría `terminal PTY (núcleo + UI)`, carril humano.
+- No hubo bloqueos de permisos. No se recompiló release ni se repitió `check --full`.
+
+## Decisión
+
+- [x] **Mergear**: AC-1, AC-2, AC-3 y AC-4 conformes; las reparaciones previas quedaron
+      ejercitadas y la exploratoria independiente no encontró defectos nuevos.
+- [ ] Revisar
+- [ ] Rechazar
+
+Firma: verificador independiente · 2026-12-15 · tip `3b1894d`.

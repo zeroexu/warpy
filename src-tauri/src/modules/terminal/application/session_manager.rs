@@ -8,6 +8,7 @@ use crate::modules::terminal::domain::entities::{
 };
 use crate::modules::terminal::domain::errors::TerminalError;
 use crate::modules::terminal::domain::flow_control::{FlowController, RingBuffer};
+use crate::modules::terminal::domain::osc133::{Osc133Event, Osc133Parser};
 use crate::modules::terminal::domain::ports::{
     OutputSink, PtyProcess, PtySpawner, SessionObserver,
 };
@@ -54,6 +55,7 @@ impl TerminalService {
             ring: Arc::clone(&ring),
             flow: Arc::clone(&flow),
             observer: Arc::clone(&self.observer),
+            parser: Mutex::new(Osc133Parser::new()),
         });
 
         let process = self.spawner.spawn(&spec, sink, Arc::clone(&flow))?;
@@ -119,6 +121,17 @@ struct ServiceSink {
     ring: Arc<Mutex<RingBuffer>>,
     flow: Arc<FlowController>,
     observer: Arc<dyn SessionObserver>,
+    parser: Mutex<Osc133Parser>,
+}
+
+impl ServiceSink {
+    fn forward_blocks(&self, events: Vec<Osc133Event>) {
+        for event in events {
+            if let Osc133Event::Block(block) = event {
+                self.observer.block(self.session_id, &block);
+            }
+        }
+    }
 }
 
 impl OutputSink for ServiceSink {
@@ -131,9 +144,19 @@ impl OutputSink for ServiceSink {
         }
         self.observer
             .output(self.session_id, &String::from_utf8_lossy(chunk));
+        let events = match self.parser.lock() {
+            Ok(mut parser) => parser.push(chunk),
+            Err(_) => return,
+        };
+        self.forward_blocks(events);
     }
 
     fn exited(&self, exit_code: Option<i32>) {
+        let events = match self.parser.lock() {
+            Ok(mut parser) => parser.finish_with(exit_code),
+            Err(_) => Vec::new(),
+        };
+        self.forward_blocks(events);
         let state = match exit_code {
             Some(0) => SessionState::Done,
             _ => SessionState::Error,

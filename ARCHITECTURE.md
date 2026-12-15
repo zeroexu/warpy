@@ -90,6 +90,8 @@ Cada `#[tauri::command]` valida el DTO, llama a un caso de uso y traduce el erro
 Eventos (Rust → UI):
 
 - `terminal://output/<id>` — bytes decodificados en lotes (≤ 16 ms), no por byte.
+- `terminal://block/<id>` — bloque de comando OSC 133: `command`, `output`, `exitCode`,
+  `status` (`succeeded` · `failed` · `unknown`) y `truncated`.
 - `terminal://state/<id>` — `running` · `waiting_input` · `done` · `error`.
 - `attention://raised` — aviso con `sessionId`, `kind`, `title`, `body`, `unread`.
 - `workspace://changed` — rutas invalidadas.
