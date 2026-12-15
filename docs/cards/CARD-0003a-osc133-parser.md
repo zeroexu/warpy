@@ -96,9 +96,15 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   `failed`.
 - **Mutaciones** (`artifacts/mutation/card-0003a-mutations.log`): D sin emitir bloque, texto
   libre descartado y exit ausente marcado como éxito → las tres dejan la suite roja.
-- **`./scripts/check --full`** → verde (exit 0): 55 Vitest, **21 Rust** (17 unit + 2
+- **`./scripts/check --full`** → verde (exit 0): 55 Vitest, **23 Rust** (19 unit + 2
   arquitectura + 1 contract PTY + 1 contract OSC 133), 14 journeys, cobertura 98.99 %,
   `operated=100.0`. Log: `artifacts/verify/card-0003a-check.log`.
+- **Verificación ronda 1 (2026-12-15):** **rechazar**. `FreeOutput` decodificaba cada chunk
+  por separado con `from_utf8_lossy`: un carácter UTF-8 partido entre chunks producía U+FFFD
+  (el test de AC-2 solo cubría ASCII). Fix: decodificador streaming que retiene el sufijo
+  incompleto (`take_utf8` + `free_carry`). Test nuevo que recorre **todos** los cortes de
+  `hola ñandú ✓ 你好\n` y exige reconstrucción exacta. Además se agregó un test del borde
+  Tauri (`terminal://block/<id>` + payload JSON) que la ronda 1 marcó como no verificado.
 - **Límites:** captura por bloque acotada a 64 KiB (`truncated` marca el recorte) para
   respetar `ARCHITECTURE.md` §8; la integración de shell que instala los marcadores en
   bash/zsh/fish queda como deuda de distribución (fuera de alcance).
@@ -107,7 +113,7 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
 
 - **Hecho:** parser OSC 133 en `domain/osc133.rs`; `ServiceSink` lo alimenta y reenvía bloques;
   observador y evento `terminal://block/<id>`; contract con shell guionizado; mutaciones.
-- **Falta:** verificación independiente (ronda 1).
+- **Falta:** verificación independiente (ronda 2, tras el fix UTF-8).
 - **Próximo paso:** `./scripts/verify CARD-0003a-osc133-parser --model <otro modelo>`.
 - **Archivos tocados:** `src-tauri/src/modules/terminal/domain/{osc133.rs,mod.rs,ports.rs}`,
   `src-tauri/src/modules/terminal/application/session_manager.rs`,

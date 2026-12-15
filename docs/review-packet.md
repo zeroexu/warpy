@@ -823,3 +823,67 @@ por pane y el viewport usa `flex: 1`. Tarjeta:
   `artifacts/verify/CARD-0008-terminal-fills-pane-86d5d0dee2f2e41b35cb4f17ccb6b259db7f2cd6.json`.
 
 Firma: verificador independiente · 2026-12-14 · tip `86d5d0d`.
+
+---
+
+# CARD-0003a — Ronda 1 de verificación (2026-12-15)
+
+## Intención y entrada
+
+- Parser OSC 133 en el núcleo: bloques con comando, salida y exit code, eventos de bloque y
+  degradación sin pérdida cuando no hay marcadores.
+- Tip verificado: `f32e08a50c530996aff6495c0907b1328c891d5b`; `HEAD` coincide.
+- Diff contra `develop`: 10 archivos, +699/−19, dentro de `terminal`, `apps/events.rs`, tests,
+  tarjeta y documentación. No hay cambios tracked sin commitear; sólo `.commandcode/taste/`
+  sin versionar, preexistente.
+- Evidencia aportada: `artifacts/verify/CARD-0003a-osc133-parser-f32e08a50c530996aff6495c0907b1328c891d5b.check.log`.
+  `check --full` sale 0: 55 Vitest, 17 Rust unit, 2 arquitectura, 1 contract PTY, 1 contract
+  OSC 133 y 14 journeys preexistentes. No se repitió el gate por indicación del playbook.
+
+## Criterios contra tests y operación
+
+- No hay superficie operable ni journeys nuevos: los cuatro AC declaran `unit` o `contract`.
+- AC-1 y AC-3 tienen invariantes explícitos para bloques, orden, nonzero y exit ausente. Un
+  probe independiente recorrió además todos los cortes en dos chunks de la secuencia canónica
+  A/B/C/D: todos conservaron un solo bloque con comando, salida y exit correctos.
+- AC-2 tiene asserts de no emitir bloques y reconstruir texto, pero sus entradas son ASCII;
+  no ejercita caracteres UTF-8 partidos por el borde arbitrario de chunks del PTY.
+- AC-4 opera el shell guionizado en un PTY real y registra dos bloques en `SessionObserver`.
+  El contract no observa la emisión Tauri `terminal://block/<id>`; ese borde no se da por
+  verificado.
+
+## Exploratoria y defecto
+
+### D1 — AC-2 corrompe UTF-8 válido partido entre chunks
+
+- Archivo: `src-tauri/src/modules/terminal/domain/osc133.rs:160-168`. Cada fragmento de
+  `FreeOutput` se decodifica por separado con `String::from_utf8_lossy`; no se conservan los
+  bytes incompletos para el chunk siguiente. El test `:334-353` sólo usa ASCII.
+- Repro mínima sobre el parser real: para `text = "hola ñandú ✓ 你好\n"`, ejecutar
+  `push(&text.as_bytes()[..6])` y después `push(&text.as_bytes()[6..])`, y concatenar los
+  `FreeOutput`. El corte deja el primer byte de `ñ` en el primer chunk.
+- Esperado: ningún bloque y texto reconstruido exactamente igual a `text`.
+- Obtenido: ningún bloque, pero `hola ��andú ✓ 你好\n`.
+- El probe recorrió todos los cortes de esa cadena: **8 particiones incorrectas**, todas dentro
+  de caracteres multibyte (`ñ`, `ú`, `✓`, `你`, `好`). Comando ejecutado:
+  `cargo run --offline --quiet --manifest-path "$COMMANDCODE_SCRATCHPAD/osc133_probe/Cargo.toml"`;
+  salida 1. El harness es externo y no modificó el repo.
+- Check que lo habría atrapado: test unitario que recorra cortes dentro de caracteres UTF-8,
+  exija cero bloques y compare todo el `FreeOutput` concatenado con el texto original.
+
+## Cobertura, riesgo y limitaciones
+
+- La evidencia no emite cobertura de líneas/ramas del diff Rust ni una base para el ratchet
+  global de Rust; no se afirma que el umbral de diff se cumpla.
+- La mutación aportada sólo cubre tres comportamientos y no incluye decodificación por chunks.
+- Cambio reversible, núcleo de terminal; categoría `terminal PTY (núcleo + UI)`, carril humano.
+- No hubo bloqueos de permisos. No se editó código ni tarjeta.
+
+## Decisión
+
+- [ ] Mergear
+- [ ] Revisar
+- [x] **Rechazar** por D1: AC-2 exige degradación limpia **sin pérdida** y el parser corrompe
+      texto UTF-8 válido según dónde caiga el corte entre chunks.
+
+Firma: verificador independiente · 2026-12-15 · tip `f32e08a`.
