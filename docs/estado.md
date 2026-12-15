@@ -20,6 +20,12 @@
 
 ## En curso
 
+- **CARD-0003a** (parser OSC 133 en el núcleo) **`wip`**, rama
+  `slice/CARD-0003a-osc133-parser`. Parser puro en `modules/terminal/domain/osc133.rs`
+  (A/B/C/D, exit code, bloques con comando/salida, `FreeOutput` sin marcadores, captura
+  acotada); `ServiceSink` lo alimenta y emite `terminal://block/<id>`. 21 tests Rust
+  (incluye contract con shell guionizado) y 3 mutaciones muertas. **Falta verificación
+  independiente.**
 - **CARD-0008** (la terminal llena su pane) **`done`**, mergeada a `develop` (2026-12-14). Al
   operar la app aparecía un área muerta debajo del `terminal-resizer`: el viewport tenía
   altura fija (24 rem). Se retiró el resizer por pane (redundante con la ventana y los splits)
@@ -94,14 +100,15 @@ La fábrica sumó el **modelo visual de la slice** y el **cockpit**. Instanciado
 
 ## Próximo paso
 
-**No hay slice en curso.** CARD-0008 quedó `done` (verificación ronda 2: `0`). Siguiente:
-intake de **CARD-0003a** (parser OSC 133).
+**CARD-0003a implementada y en `wip`.** Siguiente: verificación independiente.
 
-1. Aprobá los criterios de CARD-0003a: `./scripts/criteria-review CARD-0003a` (advisory);
-   `card-check` ya está verde.
-2. Creá `slice/CARD-0003a-osc133-parser` desde `develop` actualizado.
-3. Implementá el parser en el núcleo: segmentar prompt/comando/salida/exit code sin que la UI
-   parsee bytes.
+```sh
+./scripts/verify CARD-0003a-osc133-parser --model moonshotai/kimi-k3.1-pro --max-turns 90
+```
+
+Con veredicto `0` o `2`, merge a `develop` y tarjeta a `done`; después, intake de **CARD-0003b**
+(bloques de comando en la UI), que ya tiene `card-check` verde y criterios pendientes de
+aprobación.
 
 Evidencia del cierre de CARD-0002:
 `artifacts/verify/CARD-0002-tabs-and-splits-54133f76a9dd10af98fb9510a97e9c03f31cce6a.json`.

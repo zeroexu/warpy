@@ -3,6 +3,7 @@ use std::sync::Arc;
 use super::entities::{SessionId, SessionState, SpawnSpec};
 use super::errors::TerminalError;
 use super::flow_control::FlowController;
+use super::osc133::CommandBlock;
 
 /// Destino de la salida del PTY. Lo implementa la capa de aplicación; el
 /// adaptador de PTY no conoce sesiones ni eventos.
@@ -32,4 +33,7 @@ pub trait PtySpawner: Send + Sync {
 pub trait SessionObserver: Send + Sync {
     fn output(&self, session_id: SessionId, data: &str);
     fn state(&self, session_id: SessionId, state: SessionState, exit_code: Option<i32>);
+    /// Bloque de comando cerrado por OSC 133 D. Por defecto no hace nada: los observers que
+    /// no consumen bloques (tests, stubs) siguen funcionando.
+    fn block(&self, _session_id: SessionId, _block: &CommandBlock) {}
 }
