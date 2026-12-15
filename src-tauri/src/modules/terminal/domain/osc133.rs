@@ -73,8 +73,9 @@ pub struct Osc133Parser {
     free_carry: Vec<u8>,
     command: Vec<u8>,
     output: Vec<u8>,
-    command_truncated: bool,
-    output_truncated: bool,
+    /// Bytes ya capturados para el bloque en curso (comando + salida comparten el tope).
+    captured_bytes: usize,
+    truncated: bool,
 }
 
 impl Default for Osc133Parser {
@@ -85,8 +86,8 @@ impl Default for Osc133Parser {
             free_carry: Vec::new(),
             command: Vec::new(),
             output: Vec::new(),
-            command_truncated: false,
-            output_truncated: false,
+            captured_bytes: 0,
+            truncated: false,
         }
     }
 }
@@ -175,8 +176,18 @@ impl Osc133Parser {
                     events.push(Osc133Event::FreeOutput(decoded));
                 }
             }
-            Phase::Command => capture(&mut self.command, bytes, &mut self.command_truncated),
-            Phase::Output => capture(&mut self.output, bytes, &mut self.output_truncated),
+            Phase::Command => capture(
+                &mut self.command,
+                bytes,
+                &mut self.captured_bytes,
+                &mut self.truncated,
+            ),
+            Phase::Output => capture(
+                &mut self.output,
+                bytes,
+                &mut self.captured_bytes,
+                &mut self.truncated,
+            ),
         }
     }
 
@@ -229,12 +240,13 @@ impl Osc133Parser {
             b'B' => {
                 self.phase = Phase::Command;
                 self.command.clear();
-                self.command_truncated = false;
+                self.output.clear();
+                self.captured_bytes = 0;
+                self.truncated = false;
             }
             b'C' => {
                 self.phase = Phase::Output;
                 self.output.clear();
-                self.output_truncated = false;
             }
             b'D' => {
                 let exit_code = parse_exit_code(payload);
@@ -257,12 +269,12 @@ impl Osc133Parser {
             command,
             output,
             exit_code,
-            truncated: self.command_truncated || self.output_truncated,
+            truncated: self.truncated,
         }));
         self.command.clear();
         self.output.clear();
-        self.command_truncated = false;
-        self.output_truncated = false;
+        self.captured_bytes = 0;
+        self.truncated = false;
     }
 }
 
@@ -301,17 +313,19 @@ fn take_utf8(buffer: &mut Vec<u8>) -> String {
     }
 }
 
-fn capture(buffer: &mut Vec<u8>, bytes: &[u8], truncated: &mut bool) {
-    let room = MAX_BLOCK_CAPTURE_BYTES.saturating_sub(buffer.len());
+fn capture(buffer: &mut Vec<u8>, bytes: &[u8], captured: &mut usize, truncated: &mut bool) {
+    let room = MAX_BLOCK_CAPTURE_BYTES.saturating_sub(*captured);
     if room == 0 {
-        *truncated = true;
+        if !bytes.is_empty() {
+            *truncated = true;
+        }
         return;
     }
-    if bytes.len() > room {
-        buffer.extend_from_slice(&bytes[..room]);
+    let take = bytes.len().min(room);
+    buffer.extend_from_slice(&bytes[..take]);
+    *captured += take;
+    if take < bytes.len() {
         *truncated = true;
-    } else {
-        buffer.extend_from_slice(bytes);
     }
 }
 
@@ -434,6 +448,31 @@ mod tests {
             }
             assert_eq!(reconstructed, text, "corte en el byte {split}");
         }
+    }
+
+    #[test]
+    fn osc133_capture_limit_is_shared_between_command_and_output() {
+        let mut parser = Osc133Parser::new();
+        let mut payload = Vec::new();
+        payload.extend_from_slice(b"\x1b]133;B\x07");
+        payload.extend(std::iter::repeat_n(b'c', 40 * 1024));
+        payload.extend_from_slice(b"\x1b]133;C\x07");
+        payload.extend(std::iter::repeat_n(b'o', 40 * 1024));
+        payload.extend_from_slice(b"\x1b]133;D;0\x07");
+
+        let blocks = only_blocks(parser.push(&payload));
+        assert_eq!(blocks.len(), 1);
+        assert!(blocks[0].truncated, "el recorte debe marcarse");
+        assert_eq!(
+            blocks[0].command.len() + blocks[0].output.len(),
+            MAX_BLOCK_CAPTURE_BYTES,
+            "comando y salida comparten el tope por bloque"
+        );
+        assert_eq!(blocks[0].command.len(), 40 * 1024);
+        assert_eq!(
+            blocks[0].output.len(),
+            MAX_BLOCK_CAPTURE_BYTES - 40 * 1024
+        );
     }
 
     #[test]

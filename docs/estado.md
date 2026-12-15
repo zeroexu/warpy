@@ -23,10 +23,10 @@
 - **CARD-0003a** (parser OSC 133 en el núcleo) **`wip`**, rama
   `slice/CARD-0003a-osc133-parser`. Parser puro en `modules/terminal/domain/osc133.rs`
   (A/B/C/D, exit code, bloques con comando/salida, `FreeOutput` sin marcadores, captura
-  acotada); `ServiceSink` lo alimenta y emite `terminal://block/<id>`. 23 tests Rust
-  (incluye contract con shell guionizado) y 3 mutaciones muertas. La verificación ronda 1
-  rechazó por un defecto UTF-8 real en `FreeOutput` (carácter partido entre chunks); se
-  corrigió con decode streaming y un test que recorre todos los cortes. **Falta la ronda 2.**
+  acotada, 64 KiB compartidos entre comando y salida); `ServiceSink` lo alimenta y emite
+  `terminal://block/<id>`. 24 tests Rust (incluye contract con shell guionizado). La
+  verificación ronda 1 rechazó por UTF-8 partido entre chunks; la ronda 2, porque el tope de
+  captura se aplicaba por campo. Ambos corregidos con tests. **Falta la ronda 3.**
 - **CARD-0008** (la terminal llena su pane) **`done`**, mergeada a `develop` (2026-12-14). Al
   operar la app aparecía un área muerta debajo del `terminal-resizer`: el viewport tenía
   altura fija (24 rem). Se retiró el resizer por pane (redundante con la ventana y los splits)
