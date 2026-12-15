@@ -69,6 +69,8 @@ pub struct Osc133Parser {
     phase: Phase,
     /// Bytes al final de un chunk que pueden ser el inicio de una OSC incompleta.
     pending: Vec<u8>,
+    /// Sufijo UTF-8 incompleto del último `FreeOutput`: se completa con el próximo chunk.
+    free_carry: Vec<u8>,
     command: Vec<u8>,
     output: Vec<u8>,
     command_truncated: bool,
@@ -80,6 +82,7 @@ impl Default for Osc133Parser {
         Self {
             phase: Phase::Ground,
             pending: Vec::new(),
+            free_carry: Vec::new(),
             command: Vec::new(),
             output: Vec::new(),
             command_truncated: false,
@@ -109,6 +112,7 @@ impl Osc133Parser {
             let rest = std::mem::take(&mut self.pending);
             self.text(&rest, &mut events);
         }
+        self.flush_free(&mut events);
         if matches!(self.phase, Phase::Command | Phase::Output) {
             self.emit_block(exit_code, &mut events);
         }
@@ -162,13 +166,28 @@ impl Osc133Parser {
             return;
         }
         match self.phase {
-            Phase::Ground | Phase::Prompt => events
-                .push(Osc133Event::FreeOutput(
-                    String::from_utf8_lossy(bytes).into_owned(),
-                )),
+            Phase::Ground | Phase::Prompt => {
+                // Un carácter UTF-8 puede quedar partido entre chunks: se retiene el sufijo
+                // incompleto hasta el próximo fragmento en vez de emitir U+FFFD.
+                self.free_carry.extend_from_slice(bytes);
+                let decoded = take_utf8(&mut self.free_carry);
+                if !decoded.is_empty() {
+                    events.push(Osc133Event::FreeOutput(decoded));
+                }
+            }
             Phase::Command => capture(&mut self.command, bytes, &mut self.command_truncated),
             Phase::Output => capture(&mut self.output, bytes, &mut self.output_truncated),
         }
+    }
+
+    fn flush_free(&mut self, events: &mut Vec<Osc133Event>) {
+        if self.free_carry.is_empty() {
+            return;
+        }
+        let carry = std::mem::take(&mut self.free_carry);
+        events.push(Osc133Event::FreeOutput(
+            String::from_utf8_lossy(&carry).into_owned(),
+        ));
     }
 
     /// Devuelve `true` si la secuencia era un marcador OSC 133 consumido como evento.
@@ -193,6 +212,12 @@ impl Osc133Parser {
         let Some(marker) = payload.first() else {
             return false;
         };
+        if !matches!(*marker, b'A' | b'B' | b'C' | b'D') {
+            return false;
+        }
+        // Cualquier incompleto UTF-8 anterior al marcador no puede completarse: se descarta
+        // como reemplazo antes de cambiar de fase.
+        self.flush_free(events);
 
         match *marker {
             b'A' => {
@@ -238,6 +263,41 @@ impl Osc133Parser {
         self.output.clear();
         self.command_truncated = false;
         self.output_truncated = false;
+    }
+}
+
+/// Decodifica UTF-8 de forma streaming: emite todo lo válido/inválido y retiene en `buffer`
+/// el sufijo incompleto que puede completarse con el próximo chunk.
+fn take_utf8(buffer: &mut Vec<u8>) -> String {
+    let mut out = String::new();
+    loop {
+        match std::str::from_utf8(buffer) {
+            Ok(valid) => {
+                out.push_str(valid);
+                buffer.clear();
+                return out;
+            }
+            Err(error) => {
+                let valid_up_to = error.valid_up_to();
+                if valid_up_to > 0 {
+                    if let Ok(valid) = std::str::from_utf8(&buffer[..valid_up_to]) {
+                        out.push_str(valid);
+                    }
+                }
+                match error.error_len() {
+                    Some(invalid_len) => {
+                        out.push('\u{FFFD}');
+                        buffer.drain(..valid_up_to + invalid_len);
+                    }
+                    None => {
+                        if valid_up_to > 0 {
+                            buffer.drain(..valid_up_to);
+                        }
+                        return out;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -353,6 +413,27 @@ mod tests {
             })
             .collect();
         assert_eq!(joined, "hola\n");
+    }
+
+    #[test]
+    fn osc133_ac2_multibyte_split_across_chunks_is_reconstructed_without_loss() {
+        let text = "hola ñandú ✓ 你好\n";
+        let input = text.as_bytes();
+        for split in 0..=input.len() {
+            let mut parser = Osc133Parser::new();
+            let mut reconstructed = String::new();
+            for event in parser
+                .push(&input[..split])
+                .into_iter()
+                .chain(parser.push(&input[split..]))
+            {
+                match event {
+                    Osc133Event::FreeOutput(fragment) => reconstructed.push_str(&fragment),
+                    Osc133Event::Block(_) => panic!("sin marcadores no puede haber bloques"),
+                }
+            }
+            assert_eq!(reconstructed, text, "corte en el byte {split}");
+        }
     }
 
     #[test]

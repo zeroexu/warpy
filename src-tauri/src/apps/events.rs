@@ -43,6 +43,23 @@ struct BlockPayload {
     truncated: bool,
 }
 
+impl BlockPayload {
+    fn from_block(session_id: SessionId, block: &CommandBlock) -> Self {
+        Self {
+            session_id,
+            command: block.command.clone(),
+            output: block.output.clone(),
+            exit_code: block.exit_code,
+            status: block.status(),
+            truncated: block.truncated,
+        }
+    }
+}
+
+fn block_event_name(session_id: SessionId) -> String {
+    format!("terminal://block/{session_id}")
+}
+
 impl SessionObserver for TauriSessionObserver {
     fn output(&self, session_id: SessionId, data: &str) {
         let event = format!("terminal://output/{session_id}");
@@ -68,17 +85,43 @@ impl SessionObserver for TauriSessionObserver {
     }
 
     fn block(&self, session_id: SessionId, block: &CommandBlock) {
-        let event = format!("terminal://block/{session_id}");
         let _ = self.app.emit(
-            &event,
-            BlockPayload {
-                session_id,
-                command: block.command.clone(),
-                output: block.output.clone(),
-                exit_code: block.exit_code,
-                status: block.status(),
-                truncated: block.truncated,
-            },
+            &block_event_name(session_id),
+            BlockPayload::from_block(session_id, block),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn block_event_name_and_payload_match_the_ipc_contract() {
+        assert_eq!(block_event_name(7), "terminal://block/7");
+
+        let block = CommandBlock {
+            command: "echo hola".into(),
+            output: "hola\r\n".into(),
+            exit_code: Some(0),
+            truncated: false,
+        };
+        let payload = serde_json::to_value(BlockPayload::from_block(7, &block))
+            .expect("el payload de bloque serializa");
+        assert_eq!(payload["sessionId"], 7);
+        assert_eq!(payload["command"], "echo hola");
+        assert_eq!(payload["output"], "hola\r\n");
+        assert_eq!(payload["exitCode"], 0);
+        assert_eq!(payload["status"], "succeeded");
+        assert_eq!(payload["truncated"], false);
+
+        let failed = CommandBlock {
+            exit_code: None,
+            ..block
+        };
+        let payload = serde_json::to_value(BlockPayload::from_block(1, &failed))
+            .expect("el payload de bloque serializa");
+        assert_eq!(payload["exitCode"], serde_json::Value::Null);
+        assert_eq!(payload["status"], "unknown");
     }
 }
