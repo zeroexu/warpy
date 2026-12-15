@@ -1,6 +1,7 @@
 # CARD-0003a: Parser OSC 133 en el núcleo
 
-> **Slice:** wip · **Aprobada:** sí · **Rama:** `slice/CARD-0003a-osc133-parser`
+> **Slice:** done · **Aprobada:** sí · **Rama:** `slice/CARD-0003a-osc133-parser`
+> (mergeada a `develop` el 2026-12-15)
 
 ## Hipótesis
 
@@ -109,6 +110,11 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
   campo: 40 KiB de comando + 40 KiB de salida sumaban 80 KiB con `truncated=false`. Fix:
   presupuesto compartido (`captured_bytes`) para comando + salida con tope total de 64 KiB y
   test que lo afirma.
+- **Verificación ronda 3 (2026-12-15):** **`0` (mergear)** sobre `3b1894d`; AC-1..AC-4
+  conformes. Un probe independiente operó `PTY real → parser → TerminalService →
+  TauriSessionObserver` y capturó los dos eventos `terminal://block/1` (exit 0 y 1).
+  Evidencia:
+  `artifacts/verify/CARD-0003a-osc133-parser-3b1894d2588f4361ae909a97dad0316662a5f748.json`.
 - **Límites:** captura por bloque acotada a 64 KiB **entre comando y salida** (`truncated`
   marca el recorte) para respetar `ARCHITECTURE.md` §8; la integración de shell que instala
   los marcadores en bash/zsh/fish queda como deuda de distribución (fuera de alcance).
@@ -117,8 +123,8 @@ Cada criterio declara nivel y oráculo (`SLICING.md` §3, `JOURNEYS.md` §1–§
 
 - **Hecho:** parser OSC 133 en `domain/osc133.rs`; `ServiceSink` lo alimenta y reenvía bloques;
   observador y evento `terminal://block/<id>`; contract con shell guionizado; mutaciones.
-- **Falta:** verificación independiente (ronda 3, tras el fix del tope compartido).
-- **Próximo paso:** `./scripts/verify CARD-0003a-osc133-parser --model <otro modelo>`.
+- **Falta:** nada; verificación `0` y merge squash a `develop` (2026-12-15).
+- **Próximo paso:** intake de CARD-0003b (bloques de comando en la UI).
 - **Archivos tocados:** `src-tauri/src/modules/terminal/domain/{osc133.rs,mod.rs,ports.rs}`,
   `src-tauri/src/modules/terminal/application/session_manager.rs`,
   `src-tauri/src/apps/events.rs`, `src-tauri/tests/{osc133_contract.rs,fixtures/osc133_shell.sh}`,
